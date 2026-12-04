@@ -464,6 +464,19 @@ local function build()
         f.checks[#f.checks + 1] = { cb = cb, get = o[2] }
         cb:SetPoint("TOPLEFT", 12 + col * 150, y0 - 18 - rowN * 24)
     end
+    -- 0.8.1: bar tooltips in combat, off by default (beside the enchant level, no layout shift).
+    local tipCb = checkbox(f, "Tooltips in combat", function() return fdb.combatTooltips end,
+        function(v) fdb.combatTooltips = v and true or false end)
+    tipCb:SetPoint("TOPLEFT", 312, y0 - 94)
+    tipCb:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Tooltips in combat")
+        GameTooltip:AddLine("Off: hovering a bar in combat shows nothing.", 1, 1, 1)
+        GameTooltip:AddLine("Out of combat: one line per third, hold Shift for every binding.", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    tipCb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    f.checks[#f.checks + 1] = { cb = tipCb, get = function() return fdb.combatTooltips end }
     local el = label(f, "Flag missing enchants from level:"); el:SetPoint("TOPLEFT", 14, y0 - 98)
     local enchLvl = editBox(f, 36); enchLvl:SetPoint("LEFT", el, "RIGHT", 10, 0); enchLvl:SetNumeric(true)
     enchLvl:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)

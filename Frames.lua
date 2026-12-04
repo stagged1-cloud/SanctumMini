@@ -80,22 +80,37 @@ end
 -- Optional downrank zones: three secure child buttons per bar (left third = lowest rank,
 -- middle = middle rank, right = highest). Created hidden and without attributes; shown and
 -- configured only out of combat by F.ApplyZones, and only when the option is on.
+-- Tooltips (0.8.1): none at all in combat unless the option is on; beside the bar, not in
+-- the corner; out of combat a short line for the third, the full binding list with Shift.
+function F.TooltipAllowed()
+    if ns.db.frames.combatTooltips then return true end
+    return not (InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")))
+end
+
+local function describeId(id) return L.RankOfId(D.spellRanks, id) end
+
 local function zoneTooltip(z)
     local b = z.bar
-    if UnitExists(b.unit) then
-        GameTooltip_SetDefaultAnchor(GameTooltip, z)
-        GameTooltip:SetUnit(b.unit)
-        local label = ({ low = "Left third: lowest rank", mid = "Middle third: middle rank", max = "Right third: highest rank" })[z.zone]
+    if not UnitExists(b.unit) or not F.TooltipAllowed() then return end
+    GameTooltip:SetOwner(z, "ANCHOR_NONE")
+    GameTooltip:ClearAllPoints()
+    GameTooltip:SetPoint("BOTTOMLEFT", b, "TOPRIGHT", 4, 0)
+    GameTooltip:SetUnit(b.unit)
+    -- Read-only: shows exactly what this zone's attributes will cast.
+    local get = function(k) return z:GetAttribute(k) end
+    if IsShiftKeyDown and IsShiftKeyDown() then
+        local label = ({ low = "Left third", mid = "Middle third", max = "Right third" })[z.zone]
         GameTooltip:AddLine(label, 0.7, 0.7, 0.7)
-        -- Read-only: shows exactly what this zone's attributes will cast (safe in combat).
         local top = b.zones[#b.zones]
-        for _, line in ipairs(L.ZoneTooltipLines(z.zone,
-            function(k) return z:GetAttribute(k) end, function(k) return top:GetAttribute(k) end, D.clickSlots,
-            function(id) return L.RankOfId(D.spellRanks, id) end)) do
+        for _, line in ipairs(L.ZoneTooltipLines(z.zone, get, function(k) return top:GetAttribute(k) end,
+            D.clickSlots, describeId)) do
             GameTooltip:AddLine(line, 1, 1, 1)
         end
-        GameTooltip:Show()
+    else
+        GameTooltip:AddLine(L.ZoneShortLine(z.zone, get, describeId), 1, 1, 1)
+        GameTooltip:AddLine("Shift: every binding", 0.5, 0.5, 0.5)
     end
+    GameTooltip:Show()
 end
 
 local function createZones(b, i)
@@ -196,8 +211,10 @@ local function createButton(i, unit)
     hl:SetColorTexture(1, 1, 1, 0.12)
 
     b:SetScript("OnEnter", function(self)
-        if UnitExists(self.unit) then
-            GameTooltip_SetDefaultAnchor(GameTooltip, self)
+        if UnitExists(self.unit) and F.TooltipAllowed() then
+            GameTooltip:SetOwner(self, "ANCHOR_NONE")
+            GameTooltip:ClearAllPoints()
+            GameTooltip:SetPoint("BOTTOMLEFT", self, "TOPRIGHT", 4, 0)
             GameTooltip:SetUnit(self.unit)
             GameTooltip:Show()
         end
@@ -743,6 +760,14 @@ function F.Init()
     ns.On("GROUP_ROSTER_UPDATE", F.UpdateAll)
     ns.On("PLAYER_ENTERING_WORLD", F.UpdateAll)
     ns.On("PLAYER_REGEN_DISABLED", F.UpdateAll)
+    -- Entering combat with the cursor resting on a bar: put its tooltip away.
+    ns.On("PLAYER_REGEN_DISABLED", function()
+        if F.TooltipAllowed() or not GameTooltip.GetOwner then return end
+        local owner = GameTooltip:GetOwner()
+        if owner and (owner.zones or owner.bar) and (F.byUnit[owner.unit or (owner.bar and owner.bar.unit)]) then
+            GameTooltip:Hide()
+        end
+    end)
     ns.On("PLAYER_REGEN_ENABLED", F.UpdateAll)
     ns.On("PLAYER_TARGET_CHANGED", function() for _, b in ipairs(F.buttons) do F.UpdateBorder(b) end end)
 

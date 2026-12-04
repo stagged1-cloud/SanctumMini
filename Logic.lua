@@ -249,6 +249,27 @@ function L.ZoneTooltipLines(zone, get, getMax, slots, describe)
     return lines
 end
 
+-- One short line for a third: "Left third: Heal (Rank 2) / Renew (Rank 1)" from its left and
+-- right click. describe(id) names a numeric spell id. Never more than one line.
+function L.ZoneShortLine(zone, get, describe)
+    local label = ({ low = "Left third", mid = "Middle third", max = "Right third" })[zone] or "Bar"
+    local parts = {}
+    for _, key in ipairs({ "spell1", "spell2" }) do
+        local v = type(get) == "function" and get(key) or nil
+        if type(v) == "number" then
+            local name, rank
+            if type(describe) == "function" then name, rank = describe(v) end
+            v = name and rank and ("%s (Rank %d)"):format(name, rank) or nil
+        end
+        if type(v) == "string" and v ~= "" then
+            local n, r = v:match("^(.-)%s*%(Rank (%d+)%)$")
+            parts[#parts + 1] = n and ("%s (Rank %s)"):format(n, r) or v
+        end
+    end
+    if #parts == 0 then return label .. ": nothing bound" end
+    return label .. ": " .. table.concat(parts, " / ")
+end
+
 -- Set of dispel types the player can remove, from known spells.
 function L.DispelTypes(dispelSpells, isKnown)
     local out = {}

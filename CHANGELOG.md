@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.1] - 2026-12-05 (WoW: Forever 1.60.1)
+
+- Bar tooltips no longer get in the way: in combat, hovering your bars shows no tooltip at all (tick "Tooltips in combat" in Options to have them back)
+- Out of combat a third shows one short line, for example "Left third: Heal (Rank 2) / Renew (Rank 1)". Hold Shift for every binding
+- Tooltips now appear beside the bars instead of in the bottom-right corner, and one left open is put away when combat starts
+
 ## [0.8.0] - 2026-12-05 (WoW: Forever 1.60.1)
 
 - Talents brought up to date with the live game. Blizzard changed every healer tree on 15 Oct and 2 Nov, so most planner builds no longer fitted. New trees for Priest, Druid, Paladin and Shaman, and new or updated builds from current guides. Builds with no current source are removed for now: Priest and Druid raid builds (back after raids open), Druid feral and balance levelling, Paladin retribution, Holy Shock and protection, Shaman elemental. If your saved build was removed, the planner falls back to your class default
