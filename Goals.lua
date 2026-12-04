@@ -2,7 +2,7 @@
 -- Per-level goals checklist: gear, enchants, consumables, buffs, reagents.
 -- Gathers a snapshot from the client, hands it to Logic.EvaluateGoals, draws the result.
 
-local ADDON, ns = ...
+local _, ns = ...
 local G = {}
 ns.Goals = G
 local D, L, C = ns.Data, ns.Logic, ns.C
@@ -63,7 +63,7 @@ function G.Snapshot()
         countIds(ids)
     end
     for _, r in ipairs(gd.reagents[ns.class] or {}) do countIds(r.ids) end
-    local issecret = issecretvalue or function() return false end
+    local issecret = ns.C.issecret
     C.ForEachAura("player", "HELPFUL", function(a)
         if not issecret(a.name) then snap.buffs[a.name] = true end
     end)
@@ -82,7 +82,8 @@ end
 ---------------------------------------------------------------------------
 local scanning, filterChangedAt = false, -10
 -- "used" (already trained) is not needed: anything missing from the cache is not ready.
-local FILTERS = { "available", "unavailable" }
+-- "used" too, so already-trained ranks are seen and not offered again.
+local FILTERS = { "available", "unavailable", "used" }
 
 function G.ReadTrainer()
     if not GetNumTrainerServices or not GetTrainerServiceInfo then return nil end
@@ -97,7 +98,9 @@ function G.ReadTrainer()
     end
     local services = {}
     for i = 1, GetNumTrainerServices() or 0 do
-        local name, rank, state = GetTrainerServiceInfo(i)
+        local name, second, third = GetTrainerServiceInfo(i)
+        if i == 1 and ns.Checks then ns.Checks.OnTrainerRow(second, third) end
+        local state, rank = L.NormaliseTrainerService(second, third)
         if name then
             services[#services + 1] = {
                 name = name, rank = rank, state = state,
@@ -119,9 +122,8 @@ function G.ScanTrainer(event)
     scanning = false
     if not ok or not services then return end
     local cd = ns.TalentData and ns.TalentData[ns.class]
-    local cache = L.TrainerCacheFrom(services, cd and cd.trainer, ns.known)
+    local cache = L.TrainerCacheFrom(services, cd and cd.trainer, ns.known, D.spellRanks)
     if cache then
-        cache.at = UnitLevel("player")
         ns.cdb.trainer = cache
         G.Queue()
     end
@@ -303,7 +305,7 @@ function G.Init()
     end
     ns.On("GET_ITEM_INFO_RECEIVED", G.OnItemInfo)
     ns.On("PLAYER_REGEN_ENABLED", G.OnCombatEnd)
-    ns.On("UNIT_AURA", function(_, unit) if unit == "player" then G.Queue() end end)
+    ns.OnUnit("UNIT_AURA", "player", G.Queue)
     ns.On("TRAINER_SHOW", G.ScanTrainer)
     ns.On("TRAINER_UPDATE", G.ScanTrainer)
     G.ready = true

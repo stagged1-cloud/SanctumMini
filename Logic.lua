@@ -2,7 +2,7 @@
 -- Pure functions only: no WoW API calls, no globals written.
 -- Everything here is covered by tests/run.lua (plain Lua 5.1).
 
-local ADDON, ns = ...
+local _, ns = ...
 ns.Logic = ns.Logic or {}
 local L = ns.Logic
 
@@ -114,7 +114,10 @@ end
 --   2 ranks known: low, max, max (mid takes the higher rank, so only the left third is "economy").
 --   3+ ranks:      lowest, the upper median (index floor(n/2)+1), highest.
 -- Junk (non-numbers, zero, negatives, duplicates, unsorted input) is cleaned first.
-function L.PickRanks(list)
+-- 0.8.0: with the player's level and each rank's learn level (levels[rank]), the low rank is
+-- the lowest one learnt within `window` levels of yours (far lower ranks are penalised), and
+-- mid is the upper median of the ranks from there up. Without levels: the old rule above.
+function L.PickRanks(list, level, levels, window)
     if type(list) ~= "table" then return nil end
     local seen, clean = {}, {}
     for _, v in ipairs(list) do
@@ -126,7 +129,45 @@ function L.PickRanks(list)
     local n = #clean
     if n == 0 then return nil end
     table.sort(clean)
+    if type(level) == "number" and type(levels) == "table" then
+        local floor = level - (window or 10)
+        local usable = {}
+        for _, r in ipairs(clean) do
+            local lvl = levels[r]
+            if type(lvl) ~= "number" or lvl >= floor then usable[#usable + 1] = r end
+        end
+        if #usable == 0 then usable = { clean[n] } end
+        local u = #usable
+        return usable[1], usable[math.floor(u / 2) + 1], usable[u]
+    end
     return clean[1], clean[math.floor(n / 2) + 1], clean[n]
+end
+
+-- Learn levels by rank number from a rank table ({ {id, lvl}, ... }): { [1] = 16, ... }.
+function L.RankLevels(rankList)
+    if type(rankList) ~= "table" then return nil end
+    local out = {}
+    for i, r in ipairs(rankList) do out[i] = r.lvl end
+    return out
+end
+
+-- Ranks you know from a rank table, by spell id: isKnownId(id) -> bool. Returns a sorted list.
+function L.RanksFromIds(rankList, isKnownId)
+    local out = {}
+    if type(rankList) ~= "table" or type(isKnownId) ~= "function" then return out end
+    for i, r in ipairs(rankList) do
+        if r.id and isKnownId(r.id) then out[#out + 1] = i end
+    end
+    return out
+end
+
+-- Spell id -> "Heal", 2 using rank tables ({ [name] = { {id, lvl}, ... } }), or nil.
+function L.RankOfId(rankData, id)
+    if type(rankData) ~= "table" or type(id) ~= "number" then return nil end
+    for name, list in pairs(rankData) do
+        for i, r in ipairs(list) do if r.id == id then return name, i end end
+    end
+    return nil
 end
 
 -- "Heal" + 2 -> "Heal(Rank 2)"; anything unusable returns the plain name (cast highest rank).
@@ -142,7 +183,11 @@ end
 -- BuildClickAttributes result, so it casts the highest rank by plain name like the single bar does.
 -- A spell is only downranked when it is in `canDownrank` ({ [name] = true }) AND has rank data;
 -- anything else (utility, buffs, target, menu, unknown rank data) casts normally in every zone.
-function L.BuildZoneAttributes(bindings, slots, isKnown, ranks, canDownrank)
+-- opts (0.8.0, optional): { level = player level, rankData = Data.spellRanks, window = 10 }.
+-- With rankData a ranked zone casts by spell id (works whether or not the spellbook lists
+-- ranks); spells without a rank table keep the "Name(Rank N)" form. opts.byName forces the
+-- name form for every spell (the fallback if a client will not cast lower ranks by id).
+function L.BuildZoneAttributes(bindings, slots, isKnown, ranks, canDownrank, opts)
     local base, report = L.BuildClickAttributes(bindings, slots, isKnown)
     local zones = { low = {}, mid = {}, max = {} }
     for k, v in pairs(base) do zones.low[k] = v; zones.mid[k] = v; zones.max[k] = v end
@@ -151,11 +196,21 @@ function L.BuildZoneAttributes(bindings, slots, isKnown, ranks, canDownrank)
     for _, r in ipairs(report) do
         local slot, spell = r.slot, r.spell
         if r.kind == "spell" and spell and canDownrank[spell] then
-            local lo, mid, hi = L.PickRanks(ranks[spell])
+            local rd = opts and opts.rankData and opts.rankData[spell]
+            local lo, mid, hi
+            if rd then
+                lo, mid, hi = L.PickRanks(ranks[spell], opts.level, L.RankLevels(rd), opts.window)
+            else
+                lo, mid, hi = L.PickRanks(ranks[spell])
+            end
             if lo then
                 local key = slot.mod .. "spell" .. slot.button
-                zones.low[key] = L.RankedSpellName(spell, lo)
-                zones.mid[key] = L.RankedSpellName(spell, mid)
+                local function value(rank)
+                    if rd and rd[rank] and rd[rank].id and not opts.byName then return rd[rank].id end
+                    return L.RankedSpellName(spell, rank)
+                end
+                zones.low[key] = value(lo)
+                zones.mid[key] = value(mid)
                 -- max stays the plain name: always the best rank, even if the spellbook scan is stale
                 info[slot.key] = { spell = spell, low = lo, mid = mid, max = hi }
             end
@@ -167,12 +222,18 @@ end
 -- Tooltip text for one zone, built from the attributes the zone really has (so it can't drift
 -- from what it casts). get(key) / getMax(key) read the zone's and the right-hand zone's attributes.
 -- Returns a list of strings, one per spell binding; never writes anything.
-function L.ZoneTooltipLines(zone, get, getMax, slots)
+-- describe(v) (optional) turns a numeric spell id into "Heal", 2.
+function L.ZoneTooltipLines(zone, get, getMax, slots, describe)
     local lines = {}
     if type(get) == "function" then
         for _, slot in ipairs(slots or {}) do
             local key = slot.mod .. "spell" .. slot.button
             local v = get(key)
+            if type(v) == "number" then
+                local name, rank
+                if type(describe) == "function" then name, rank = describe(v) end
+                v = name and rank and L.RankedSpellName(name, rank) or ("spell " .. v)
+            end
             if type(v) == "string" and v ~= "" then
                 local name, rank = v:match("^(.-)%(Rank (%d+)%)$")
                 local text
@@ -425,7 +486,10 @@ function L.EvaluateTraining(snap, G, class)
     if cache then
         for _, s in ipairs(cache) do
             local req = tonumber(s.req) or 0
-            local trained = s.state == "used" or ((s.rank == nil or s.rank == "") and known[s.name])
+            -- No state at all (old caches): a rankless known spell counts as trained. With a state
+            -- (every Forever row) only "used" does, or new ranks of known spells would hide.
+            local trained = s.state == "used"
+                or (s.state == nil and (s.rank == nil or s.rank == "") and known[s.name])
             if not trained and req <= level and s.name then
                 ready[#ready + 1] = { name = s.name, rank = s.rank, req = req }
                 cost = cost + (tonumber(s.cost) or 0)
@@ -488,11 +552,34 @@ function L.FormatMoney(copper)
     return table.concat(parts, " ")
 end
 
+-- GetTrainerServiceInfo(i) returns name, rank, state on the classic client but
+-- name, state, icon on Forever (no rank at all). Returns state, rank for either order.
+local TRAINER_STATES = { available = true, unavailable = true, used = true, header = true }
+function L.NormaliseTrainerService(second, third)
+    if type(second) == "string" and TRAINER_STATES[second] then
+        return second, nil
+    end
+    local state = (type(third) == "string" and TRAINER_STATES[third]) and third or nil
+    local rank = (type(second) == "string" and second ~= "") and second or nil
+    return state, rank
+end
+
+-- "Rank N" from a rank table ({ {id, lvl}, ... }, rank 1 first) when the trainer gives none:
+-- the rank whose level matches the service's required level. nil for single-rank spells.
+function L.RankFromLevel(rankList, req)
+    if type(rankList) ~= "table" or #rankList < 2 or type(req) ~= "number" then return nil end
+    for i, r in ipairs(rankList) do
+        if r.lvl == req then return ("Rank %d"):format(i) end
+    end
+    return nil
+end
+
 -- Trainer service list -> cache entries. services = { { name, rank, state, req, cost } }
 -- as read from the trainer window. Keeps class spells only: names the static trainer
 -- table knows, spells already in the spellbook, or anything with a rank.
 -- Returns nil when nothing looks like a class spell (weapon master, profession trainer).
-function L.TrainerCacheFrom(services, levels, known)
+-- rankTable (optional, Data.spellRanks) fills in "Rank N" when the client gives no rank.
+function L.TrainerCacheFrom(services, levels, known, rankTable)
     local out, classLike = {}, false
     for _, s in ipairs(services or {}) do
         if s.name and s.state ~= "header" then
@@ -500,8 +587,11 @@ function L.TrainerCacheFrom(services, levels, known)
             local inTable = levels and levels[s.name] ~= nil
             if inTable then classLike = true end
             if inTable or isRank or (known and known[s.name]) then
-                out[#out + 1] = { name = s.name, rank = (s.rank ~= "" and s.rank) or nil, state = s.state,
-                                  req = tonumber(s.req) or 0, cost = tonumber(s.cost) or 0 }
+                local req = tonumber(s.req) or 0
+                local rank = (type(s.rank) == "string" and s.rank ~= "") and s.rank or nil
+                if not rank and rankTable then rank = L.RankFromLevel(rankTable[s.name], req) end
+                out[#out + 1] = { name = s.name, rank = rank, state = s.state,
+                                  req = req, cost = tonumber(s.cost) or 0 }
             end
         end
     end
@@ -1168,7 +1258,7 @@ function L.SpellStatus(spell, ctx)
     local abbr = ctx.activeTalents and ctx.activeTalents[spell]
     if abbr then
         local t = ctx.talents[abbr]
-        local treeName = ({ "Discipline", "Holy", "Shadow" })[t.tree] or "?"
+        local treeName = ((ctx.trees or { "Discipline", "Holy", "Shadow" })[t.tree]) or "?"
         local at = L.BuildLevelOf(ctx.points, abbr, 10)
         if not at then
             return { state = "talent_notinbuild", abbr = abbr,
@@ -1262,4 +1352,230 @@ function L.BuildPriorityMacro(seq)
         return {}, { ("priority macro is %d chars (limit %d) - remove a step"):format(#text, L.MACRO_LIMIT) }
     end
     return { text }, {}
+end
+
+---------------------------------------------------------------------------
+-- Insights (0.8.0): local usage counts, kept per day. Pure helpers.
+---------------------------------------------------------------------------
+L.INS_VERSION = 1
+L.INS_KEEP_DAYS = 45
+L.INS_SOFT_BYTES, L.INS_HARD_BYTES = 64 * 1024, 128 * 1024
+L.INS_KEY_CAP = 200     -- distinct keys per counter table per day
+
+-- Mouse button name -> number used by the click slots ("LeftButton" -> 1).
+local BUTTON_NUM = { LeftButton = 1, RightButton = 2, MiddleButton = 3, Button4 = 4, Button5 = 5 }
+function L.InsButtonNumber(button)
+    if type(button) == "number" then return button end
+    return BUTTON_NUM[button] or tonumber(tostring(button or ""):match("(%d+)$"))
+end
+
+-- Modifier prefix in the order the secure template uses: "alt-ctrl-shift-".
+function L.InsModPrefix(alt, ctrl, shift)
+    return (alt and "alt-" or "") .. (ctrl and "ctrl-" or "") .. (shift and "shift-" or "")
+end
+
+-- The click slot (Data.clickSlots entry) for a modifier prefix and button, or nil.
+function L.InsSlotFor(slots, mod, buttonNum)
+    for _, s in ipairs(slots or {}) do
+        if s.mod == mod and s.button == buttonNum then return s end
+    end
+    return nil
+end
+
+-- "Heal(Rank 2)" -> "Heal", 2 ; "Heal" -> "Heal", nil ; anything else -> nil.
+function L.InsBaseSpell(v)
+    if type(v) ~= "string" or v == "" then return nil end
+    local name, rank = v:match("^(.-)%(Rank (%d+)%)$")
+    if name then return name, tonumber(rank) end
+    return v, nil
+end
+
+-- Click key: "party/low/shift-2/Flash Heal". Unbound clicks use "-" for the spell.
+-- "/" not "|": a "|" followed by a letter is a colour or link escape in game text.
+function L.InsClickKey(kind, zone, slotKey, spell)
+    return table.concat({ kind or "?", zone or "bar", slotKey or "?", spell or "-" }, "/")
+end
+
+-- Add n (default 1) to t[key], refusing new keys once the table holds L.INS_KEY_CAP of them.
+function L.InsBump(t, key, n)
+    if type(t) ~= "table" or key == nil then return false end
+    if t[key] == nil then
+        local count = t["#"] or 0
+        if count >= L.INS_KEY_CAP then
+            t["(other)"] = (t["(other)"] or 0) + (n or 1)
+            return false
+        end
+        t["#"] = count + 1
+    end
+    t[key] = (t[key] or 0) + (n or 1)
+    return true
+end
+
+-- Day key from a date() function and a time; "2026-12-05".
+function L.InsDayKey(dateFn, t)
+    if type(dateFn) ~= "function" then return "unknown" end
+    return dateFn("%Y-%m-%d", t)
+end
+
+-- A fresh day bucket.
+function L.InsNewDay()
+    return { clk = {}, ok = {}, fail = {}, cast = {}, seq = 0, alert = {}, ui = {}, cmd = {},
+             err = {}, min = {}, opt = {}, pet = 0 }
+end
+
+-- Rough serialised size of a table in bytes (keys + values + punctuation).
+function L.InsSize(v, depth)
+    depth = depth or 0
+    if depth > 12 then return 0 end
+    local tv = type(v)
+    if tv == "string" then return #v + 4 end
+    if tv == "number" or tv == "boolean" then return 8 end
+    if tv ~= "table" then return 4 end
+    local n = 4
+    for k, x in pairs(v) do n = n + L.InsSize(k, depth + 1) + L.InsSize(x, depth + 1) + 4 end
+    return n
+end
+
+-- Sorted day keys, oldest first.
+function L.InsDayKeys(days)
+    local keys = {}
+    for k in pairs(days or {}) do if type(k) == "string" then keys[#keys + 1] = k end end
+    table.sort(keys)
+    return keys
+end
+
+-- Drop days beyond keepDays (oldest first), then keep dropping the oldest until the size is
+-- under the soft cap (never the newest day). Returns the number of days dropped.
+function L.InsTrim(ins, keepDays, softBytes)
+    if type(ins) ~= "table" or type(ins.days) ~= "table" then return 0 end
+    local keys, dropped = L.InsDayKeys(ins.days), 0
+    while #keys > (keepDays or L.INS_KEEP_DAYS) do
+        ins.days[table.remove(keys, 1)] = nil; dropped = dropped + 1
+    end
+    while #keys > 1 and L.InsSize(ins) > (softBytes or L.INS_SOFT_BYTES) do
+        ins.days[table.remove(keys, 1)] = nil; dropped = dropped + 1
+    end
+    if type(ins.notes) == "table" then
+        while #ins.notes > 50 do table.remove(ins.notes, 1) end
+    end
+    return dropped
+end
+
+-- Sum one counter table over every day: { [key] = total }.
+function L.InsTotals(ins, field)
+    local out = {}
+    for _, d in pairs(type(ins) == "table" and ins.days or {}) do
+        local t = d[field]
+        if type(t) == "table" then
+            for k, n in pairs(t) do
+                if k ~= "#" and type(n) == "number" then out[k] = (out[k] or 0) + n end
+            end
+        elseif type(t) == "number" then
+            out[field] = (out[field] or 0) + t
+        end
+    end
+    return out
+end
+
+-- Sorted list of { key, n } from a totals table, biggest first.
+function L.InsTop(totals, limit)
+    local list = {}
+    for k, n in pairs(totals or {}) do list[#list + 1] = { key = k, n = n } end
+    table.sort(list, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.key < b.key end)
+    if limit then while #list > limit do table.remove(list) end end
+    return list
+end
+
+-- Plain text summary for copy and paste (no colour codes).
+function L.InsExportText(ins, header)
+    local out = {}
+    local function add(s) out[#out + 1] = s end
+    add(header or "Sanctum Mini insights")
+    if type(ins) ~= "table" or type(ins.days) ~= "table" then add("no data"); return table.concat(out, "\n") end
+    local keys = L.InsDayKeys(ins.days)
+    add(("days: %d (%s to %s)"):format(#keys, keys[1] or "-", keys[#keys] or "-"))
+    local function section(title, field, limit)
+        local top = L.InsTop(L.InsTotals(ins, field), limit)
+        if #top == 0 then return end
+        add(""); add(title)
+        for _, e in ipairs(top) do add(("  %6d  %s"):format(e.n, e.key)) end
+    end
+    section("Clicks (unit/zone/slot/spell)", "clk", 40)
+    section("Click casts that went off", "ok", 25)
+    section("Click casts that failed", "fail", 25)
+    section("Casts by source", "cast")
+    section("Sequence presses", "seq")
+    section("Alerts", "alert")
+    section("Windows opened", "ui")
+    section("Options changed", "opt", 30)
+    section("Commands", "cmd")
+    section("Minutes", "min")
+    section("Heals on pets", "pet")
+    section("Errors", "err", 15)
+    local last = keys[#keys] and ins.days[keys[#keys]]
+    if last and type(last.cfg) == "table" then
+        add(""); add("Settings on " .. keys[#keys])
+        local ck = {}
+        for k in pairs(last.cfg) do ck[#ck + 1] = k end
+        table.sort(ck)
+        for _, k in ipairs(ck) do add(("  %s = %s"):format(k, tostring(last.cfg[k]))) end
+    end
+    if type(ins.notes) == "table" and #ins.notes > 0 then
+        add(""); add("Notes")
+        for _, n in ipairs(ins.notes) do add(("  %s  %s"):format(n.d or "?", n.text or "")) end
+    end
+    return table.concat(out, "\n")
+end
+
+---------------------------------------------------------------------------
+-- Self-check (0.8.0): what the client really supports, recorded as checks run.
+-- status: "pass" | "fail" | "info" | "wait"
+---------------------------------------------------------------------------
+L.CHECK_ORDER = { "ranks", "rankids", "rankcast", "talentapi", "trainer", "unitevents", "auras",
+                  "clickhook", "blocked", "pets", "gearapi", "addons" }
+L.CHECK_LABELS = {
+    ranks = "Spellbook shows spell ranks",
+    rankids = "Lower ranks detected by spell ID",
+    rankcast = "Each third casts its own rank",
+    talentapi = "Talent tree readable",
+    trainer = "Trainer list order",
+    unitevents = "Party updates arrive per unit",
+    auras = "Aura reads in combat",
+    clickhook = "Click tracking on the bars",
+    blocked = "No blocked actions",
+    pets = "Pet values in combat",
+    gearapi = "Gear and tooltip APIs",
+    addons = "Gear addons loaded",
+}
+
+-- Record a result; returns true when the status changed.
+function L.CheckSet(results, id, status, detail, stamp)
+    if type(results) ~= "table" or not id then return false end
+    local old = results[id]
+    local changed = not old or old.status ~= status or old.detail ~= detail
+    results[id] = { status = status, detail = detail, at = stamp or (old and old.at) }
+    return changed
+end
+
+-- Lines for chat or the copy window, in a fixed order; unknown ids last.
+function L.CheckLines(results)
+    local lines, seen = {}, {}
+    local function line(id)
+        local r = results[id] or { status = "wait", detail = "not run yet" }
+        lines[#lines + 1] = { id = id, status = r.status, label = L.CHECK_LABELS[id] or id, detail = r.detail or "" }
+        seen[id] = true
+    end
+    for _, id in ipairs(L.CHECK_ORDER) do line(id) end
+    local extra = {}
+    for id in pairs(results or {}) do if not seen[id] then extra[#extra + 1] = id end end
+    table.sort(extra)
+    for _, id in ipairs(extra) do line(id) end
+    return lines
+end
+
+-- Count of each status.
+function L.CheckSummary(results)
+    local s = { pass = 0, fail = 0, info = 0, wait = 0 }
+    for _, l in ipairs(L.CheckLines(results or {})) do s[l.status] = (s[l.status] or 0) + 1 end
+    return s
 end

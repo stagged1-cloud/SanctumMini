@@ -11,7 +11,7 @@ max_line_length = false
 -- shadowing of upvalues (431) / of values (432) are common in WoW event code.
 unused_args = false
 ignore = { "212", "213", "431", "432" }
-exclude_files = { "tests/" }
+exclude_files = { "tests/", ".release/" }
 
 -- Globals this addon creates or writes to.
 globals = {
@@ -25,7 +25,7 @@ globals = {
 
 read_globals = {
     -- Lua / WoW stdlib helpers not in lua51 std
-    "date", "time", "debugstack", "issecretvalue",
+    "date", "time", "debugstack", "GetTalentTabInfo", "issecretvalue", "geterrorhandler", "IsPlayerSpell", "IsSpellKnown", "TooltipDataProcessor", "IsAddOnLoaded", "IsInGroup", "hooksecurefunc", "UnitCastingInfo", "UnitChannelInfo",
     "strsplit", "strtrim", "tinsert", "tremove", "wipe",
 
     -- Namespaced APIs

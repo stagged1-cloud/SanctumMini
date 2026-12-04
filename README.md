@@ -7,9 +7,11 @@ Healer party frames with click-casting, a GSE-style sequence button, a talent pl
 ## Features
 
 - **Own party frames** - player + party1-4 as secure unit buttons. Health, mana, dispellable debuffs and tracked buffs. Click-cast any mouse button / modifier combination. Nothing protected is touched in combat.
-- **Downranking zones (optional, off by default)** - tick it in Options and each bar splits into three zones, left to right: lowest rank, middle rank, highest rank. The mouse button still picks the spell; the zone picks the rank, chosen automatically from the ranks you know. Lower ranks heal less but cost far less mana, so use the left zone for small top-ups. Spells without ranks cast as normal. Beta: untested on Forever.
+- **Downranking zones (optional, off by default)** - tick it in Options and each bar splits into three zones, left to right: lowest useful rank, middle rank, highest rank. The mouse button still picks the spell; the zone picks the rank, chosen automatically from the ranks you know (ranks more than 16 levels below you are skipped). Lower ranks heal less but cost far less mana, so use the left zone for small top-ups. Spells without ranks cast as normal.
 - **Sequence button** - GSE-style stepping macro (KeyPress / steps / PostMacro). Steps advance in a secure snippet, so it works in combat. Priority mode for a single smart macro. Bind a key with `/sanc bind F` or use `/click SanctumSeqButton`.
-- **Cast log** - every press, cast, fail and error, persisted between sessions (`/sanc log`).
+- **Cast log** - sequence presses and the casts, fails and errors within 2 seconds of them (`/sanc log`).
+- **Self-check** - checks what the game client supports after login and as you play; `/sanc check`.
+- **Insights** - a local, per-day count of what you use (heals per bar third, windows, alerts), so the addon can be tuned to how you play. Nothing leaves your PC; `/sanc insights`, `/sanc insights off`.
 - **Talent planner** - recommended Forever builds for Priest, Druid, Paladin and Shaman, what you should have at your level, what you actually have, and the next point printed on every level-up.
 - **Goals checklist** - per-level gear, enchants, consumables, buff food and reagents; anything missing or wrong shows in red. From level 15 (configurable) a missing enchant names the best healer enchant for your level, e.g. "Wrist: no enchant - get Minor Spirit". Gloves are not checked before 60, as there is no healer glove enchant until then.
 - **Training** - the goals panel lists spells and ranks you can learn now. Open your class trainer once per character so new ranks are tracked too.
@@ -28,7 +30,10 @@ Healer party frames with click-casting, a GSE-style sequence button, a talent pl
 | `/sanc goals` | Goals checklist |
 | `/sanc buffs` | Buff watch dropdown |
 | `/sanc alert` | Lock or unlock the alert panel (`reset`, `test`) |
-| `/sanc talents` | Talent planner |
+| `/sanc talents` | Talent planner (`dump` saves the live tree) |
+| `/sanc check` | Self-check (`copy`, `run`) |
+| `/sanc insights` | Usage summary (`note <text>`, `size`, `off`, `on`, `reset`) |
+| `/sanc ranks id` / `name` | How the thirds cast lower ranks |
 | `/sanc bind <KEY>` / `unbind` | Bind the sequence button |
 | `/sanc seq` | Sequence status |
 | `/sanc log` | Sequence cast log |

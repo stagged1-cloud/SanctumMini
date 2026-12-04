@@ -8,6 +8,7 @@ ignore:
   - .gitignore
   - .editorconfig
   - .luacheckrc
+  - "_*"
 
 manual-changelog:
   filename: CHANGELOG.md

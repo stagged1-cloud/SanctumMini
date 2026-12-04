@@ -2,13 +2,14 @@
 -- Namespace, saved variables, API compat shims, event bus, combat queue, slash commands.
 
 local ADDON, ns = ...
--- Read from the TOC so the login message can't drift; "0.7.3" if the API is missing.
+-- Read from the TOC so the login message can't drift; "0.8.0" if the API is missing.
 local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
-ns.version = "0.7.3"
+ns.version = "0.8.0"
 if getMeta then
     local ok, v = pcall(getMeta, ADDON, "Version")
     if ok and type(v) == "string" and v ~= "" then ns.version = v end
 end
+ns.addonName = ADDON
 ns.Data = ns.Data or {}
 ns.Logic = ns.Logic or {}
 
@@ -33,15 +34,25 @@ function C.GetSpellIcon(spell)
     end
 end
 
-function C.GetSpellCooldown(spell)
-    if C_Spell and C_Spell.GetSpellCooldown then
-        local ok, info = pcall(C_Spell.GetSpellCooldown, spell)
-        if ok and info then return info.startTime, info.duration end
+-- One shared secret-value test (looked up per call so a late-loading API is still seen).
+function C.issecret(v)
+    local f = issecretvalue
+    if f then return f(v) and true or false end
+    return false
+end
+
+-- Spell id -> name, or nil (also nil when the id or the name is secret).
+function C.GetSpellName(id)
+    if C.issecret(id) or id == nil then return nil end
+    local name
+    if C_Spell and C_Spell.GetSpellName then
+        local ok, n = pcall(C_Spell.GetSpellName, id); if ok then name = n end
     end
-    if GetSpellCooldown then
-        local ok, s, d = pcall(GetSpellCooldown, spell)
-        if ok then return s, d end
+    if not name and GetSpellInfo then
+        local ok, n = pcall(GetSpellInfo, id); if ok then name = n end
     end
+    if C.issecret(name) or name == nil then return nil end
+    return name
 end
 
 function C.IsSpellInRange(spell, unit)
@@ -57,6 +68,7 @@ function C.IsSpellInRange(spell, unit)
     return nil
 end
 
+C.AURA_FAIL_LIMIT = 3
 -- Calls fn(auraTable) for each aura; fn returning true stops the loop.
 function C.ForEachAura(unit, filter, fn)
     if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
@@ -64,14 +76,21 @@ function C.ForEachAura(unit, filter, fn)
         -- when secret"). That raises an error, so each read is protected; a blocked
         -- slot is skipped (0.7.3: it used to stop the loop, losing every readable
         -- aura after it) and C.auraBlocked records it for /sanc probe.
+        -- 0.8.0: three blocked slots in a row end the read. A fully blocked list used to
+        -- cost 40 failing calls per read, several reads per event, in every pull.
+        local fails = 0
         for i = 1, 40 do
             local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, filter)
             if not ok then
                 C.auraBlocked = (C.auraBlocked or 0) + 1
+                fails = fails + 1
+                if fails >= C.AURA_FAIL_LIMIT then return end
             elseif not a then
                 return
             elseif fn(a) then
                 return
+            else
+                fails = 0
             end
         end
     elseif UnitAura then
@@ -134,6 +153,44 @@ function C.IncomingHeals(unit)
     return 0
 end
 
+-- Is this exact spell id (one rank) learnt? nil when no API can tell.
+function C.IsSpellIdKnown(id)
+    if IsPlayerSpell then
+        local ok, r = pcall(IsPlayerSpell, id)
+        if ok and r ~= nil and not C.issecret(r) then return r and true or false end
+    end
+    if C_SpellBook and C_SpellBook.IsSpellKnown then
+        local ok, r = pcall(C_SpellBook.IsSpellKnown, id)
+        if ok and r ~= nil and not C.issecret(r) then return r and true or false end
+    end
+    if IsSpellKnown then
+        local ok, r = pcall(IsSpellKnown, id)
+        if ok and r ~= nil and not C.issecret(r) then return r and true or false end
+    end
+    return false
+end
+
+-- What each downrank third casts for a known downrankable spell, for /sanc probe and the
+-- self-check: { { name, ranks = "1,2,3,4", source, low, mid, max } }.
+function C.RankReport()
+    local out = {}
+    local level = ns.PlayerLevel()
+    local names = {}
+    for name in pairs(ns.Data.downrankable or {}) do if ns.known[name] then names[#names + 1] = name end end
+    table.sort(names)
+    for _, name in ipairs(names) do
+        local list = ns.ranks[name]
+        local rd = ns.Data.spellRanks and ns.Data.spellRanks[name]
+        local lo, mid, hi
+        if rd then lo, mid, hi = ns.Logic.PickRanks(list, level, ns.Logic.RankLevels(rd),
+                ns.Data.spellRankLevelPenalty and ns.Data.spellRankLevelPenalty.window)
+        else lo, mid, hi = ns.Logic.PickRanks(list) end
+        out[#out + 1] = { name = name, ranks = list and table.concat(list, ",") or "none",
+                          source = ns.rankSource and ns.rankSource[name] or "none", low = lo, mid = mid, max = hi }
+    end
+    return out
+end
+
 -- Known-spell set built from the spellbook (names, highest rank implied).
 ns.known, ns.spellList, ns.ranks = {}, {}, {}
 function C.ScanSpellbook()
@@ -184,6 +241,16 @@ function C.ScanSpellbook()
             end
         end)
     end
+    -- 0.8.0: if the spellbook does not list ranks (Forever may show one entry per spell),
+    -- learnt ranks come from the spell ids in Data.spellRanks instead.
+    ns.rankSource = {}
+    for name in pairs(ranks) do ns.rankSource[name] = "book" end
+    for name, list in pairs(ns.Data.spellRanks or {}) do
+        if known[name] and not (ranks[name] and #ranks[name] > 1) then
+            local byId = ns.Logic.RanksFromIds(list, C.IsSpellIdKnown)
+            if #byId > 0 then ranks[name] = byId; ns.rankSource[name] = "id" end
+        end
+    end
     ns.known = known
     ns.ranks = ranks
     -- Sorted castable list for the spell picker: { {name=, icon=} }
@@ -225,7 +292,8 @@ end
 local defaults = {
     frames = { x = -320, y = 60, point = "CENTER", locked = false, scale = 1, width = 130, height = 40,
                spacing = 3, classColours = true, showMana = true, showSelfFirst = true,
-               downrank = false },   -- optional three-zone rank bars, off by default
+               downrank = false,     -- optional three-zone rank bars, off by default
+               rankCast = "id" },    -- how a third casts a lower rank: "id" (spell id) or "name" ("Heal(Rank 2)")
     minimap = { shown = true, angle = 200 },
     goals = { shown = true, x = 320, y = 120, point = "CENTER", enchantFromLevel = 15, onlyProblems = false },
 }
@@ -262,6 +330,58 @@ local migrations = {
     end,
 }
 
+-- Per-character migrations; SanctumCharDB.dbVersion counts the steps already run.
+-- Each runs once per character, so alts upgrade independently when they log in.
+local charMigrations = {
+    -- 1 (0.8.0): the Forever trainer returned name, state, icon, so the 0.6-0.7 cache holds
+    -- icon ids as states and "unavailable" as ranks: drop it (the next trainer visit rebuilds it).
+    -- Trim the sequence log to the new size and forget learnt durations of untracked buffs.
+    function(cdb)
+        local tr = cdb.trainer
+        if type(tr) == "table" then
+            local bad = type(tr.services) ~= "table"
+            for _, s in ipairs(type(tr.services) == "table" and tr.services or {}) do
+                if type(s) ~= "table" or type(s.state) ~= "string" then bad = true; break end
+            end
+            if bad then cdb.trainer = nil else tr.at = nil end
+        elseif tr ~= nil then
+            cdb.trainer = nil
+        end
+        if type(cdb.seqLog) == "table" and #cdb.seqLog > 50 then
+            local keep = {}
+            for i = #cdb.seqLog - 49, #cdb.seqLog do keep[#keep + 1] = cdb.seqLog[i] end
+            cdb.seqLog = keep
+        end
+        local bw = cdb.buffWatch
+        if type(bw) == "table" and type(bw.durations) == "table" then
+            local tracked = {}
+            for _, e in ipairs(type(bw.list) == "table" and bw.list or {}) do
+                if type(e) == "table" then
+                    for _, n in ipairs(type(e.accept) == "table" and e.accept or {}) do tracked[n] = true end
+                    if e.key then tracked[e.key] = true end
+                    if e.label then tracked[e.label] = true end
+                end
+            end
+            for name in pairs(bw.durations) do
+                if not tracked[name] then bw.durations[name] = nil end
+            end
+        end
+    end,
+}
+ns.charMigrations = charMigrations
+
+-- Runs the per-character migrations not yet applied. Corrupt versions restart from 0.
+function ns.MigrateChar(cdb)
+    if type(cdb.dbVersion) ~= "number" or cdb.dbVersion < 0 or cdb.dbVersion ~= math.floor(cdb.dbVersion) then
+        cdb.dbVersion = 0
+    end
+    for i = cdb.dbVersion + 1, #charMigrations do
+        local ok, err = pcall(charMigrations[i], cdb)
+        if not ok then ns.ReportError("migration " .. i, err) end
+        cdb.dbVersion = i
+    end
+end
+
 local function initDB()
     if type(SanctumDB) ~= "table" then SanctumDB = {} end
     applyDefaults(SanctumDB, defaults)
@@ -281,6 +401,7 @@ local function initDB()
         SanctumCharDB.sequence = copy(ns.Data.defaultSequences[class] or ns.Data.defaultSequences.DEFAULT)
     end
     SanctumCharDB.auraLog = nil   -- debug log saved by a 0.7.3 test build
+    ns.MigrateChar(SanctumCharDB)
     if type(SanctumCharDB.buffWatch) ~= "table" then SanctumCharDB.buffWatch = {} end
     if type(SanctumCharDB.buffWatch.list) ~= "table" then SanctumCharDB.buffWatch.list = {} end
     -- 0.7.0 alert panel. Locked by default so nothing appears until an entry is set to the panel.
@@ -327,25 +448,31 @@ local registered = {}   -- events already registered on ev
 -- The dedupe key has addresses and digit runs stripped so changing values can't defeat it.
 local seenErrors, seenCount = {}, 0
 local SEEN_CAP = 50
+ns.errorListeners = {}
+-- Shared error report: every caught error in the addon goes through here.
+-- where: short label ("event", "UpdateUnit"...). Listeners (Insights) see every call;
+-- chat and the error handler only see the first of each distinct message.
+function ns.ReportError(where, err)
+    err = tostring(err)
+    local key = err:gsub("0x%x+", "0x"):gsub("%d+", "#")
+    for _, fn in ipairs(ns.errorListeners) do pcall(fn, where, err, key) end
+    if seenErrors[key] then return end
+    if seenCount >= SEEN_CAP then seenErrors, seenCount = {}, 0 end
+    seenErrors[key] = true
+    seenCount = seenCount + 1
+    local geh = geterrorhandler
+    if type(geh) == "function" then
+        pcall(function()
+            local h = geh()
+            if type(h) == "function" then h(err) end
+        end)
+    end
+    ns.Print("|cffff4040%s error:|r %s", where or "", err)
+end
+
 local function safecall(fn, ...)
     local ok, err = pcall(fn, ...)
-    if not ok then
-        err = tostring(err)
-        local key = err:gsub("0x%x+", "0x"):gsub("%d+", "#")
-        if not seenErrors[key] then
-            if seenCount >= SEEN_CAP then seenErrors, seenCount = {}, 0 end
-            seenErrors[key] = true
-            seenCount = seenCount + 1
-            local geh = geterrorhandler
-            if type(geh) == "function" then
-                pcall(function()
-                    local h = geh()
-                    if type(h) == "function" then h(err) end
-                end)
-            end
-            ns.Print("|cffff4040error:|r %s", err)
-        end
-    end
+    if not ok then ns.ReportError("event", err) end
 end
 
 function ns.On(event, fn)
@@ -356,6 +483,49 @@ function ns.On(event, fn)
     ns.handlers[event] = ns.handlers[event] or {}
     table.insert(ns.handlers[event], fn)
 end
+-- Unit events for named units only (player, party1-4, pets), so the party frames never
+-- see nameplate or raid traffic. One small frame per unit, registered with
+-- RegisterUnitEvent; clients without it fall back to one shared frame that filters.
+ns.unitHandlers = {}     -- [event][unit] = { fn, ... }
+local unitFrames = {}
+local function unitDispatch(_, event, unit, ...)
+    local byUnit = ns.unitHandlers[event]
+    local list = byUnit and unit and byUnit[unit]
+    if list and ns.Checks and ns.Checks.OnUnitEvent then ns.Checks.OnUnitEvent(unit) end
+    if list then
+        for _, fn in ipairs(list) do safecall(fn, event, unit, ...) end
+    end
+end
+function ns.OnUnit(event, units, fn)
+    if type(units) == "string" then units = { units } end
+    ns.unitHandlers[event] = ns.unitHandlers[event] or {}
+    for _, unit in ipairs(units) do
+        local list = ns.unitHandlers[event][unit]
+        if not list then list = {}; ns.unitHandlers[event][unit] = list end
+        list[#list + 1] = fn
+        local f = unitFrames[unit]
+        if not f then
+            f = CreateFrame("Frame")
+            f:SetScript("OnEvent", unitDispatch)
+            unitFrames[unit] = f
+        end
+        f.events = f.events or {}
+        if not f.events[event] then
+            f.events[event] = true
+            local ok = f.RegisterUnitEvent and pcall(f.RegisterUnitEvent, f, event, unit)
+            if not ok then
+                -- Fallback: one shared frame for every unit; unitDispatch filters by unit.
+                local shared = unitFrames["*"]
+                if not shared then
+                    shared = CreateFrame("Frame"); shared:SetScript("OnEvent", unitDispatch)
+                    shared.events = {}; unitFrames["*"] = shared
+                end
+                if not shared.events[event] then shared.events[event] = true; pcall(shared.RegisterEvent, shared, event) end
+            end
+        end
+    end
+end
+
 ev:SetScript("OnEvent", function(_, event, ...)
     local list = ns.handlers[event]
     if list then
@@ -397,29 +567,66 @@ ns.On("PLAYER_LOGIN", function()
     safe("BuffWatch", ns.BuffWatch and ns.BuffWatch.Init)
     safe("Minimap", ns.Minimap and ns.Minimap.Init)
     safe("Talents", ns.Talents and ns.Talents.Init)
+    safe("Insights", ns.Insights and ns.Insights.Init)
+    safe("Checks", ns.Checks and ns.Checks.Init)
     safe("Settings", ns.Options and ns.Options.RegisterSettings)
     ns.Print("v%s loaded - /sanc for options, /sanc help for commands.", ns.version)
 end)
 
-local function onSpellsChanged()
+-- Fingerprint of what you know (names and ranks), so a SPELLS_CHANGED that changed
+-- nothing (the client sends many) rebuilds nothing.
+function C.KnownHash()
+    local parts = {}
+    for name in pairs(ns.known) do
+        local r = ns.ranks[name]
+        parts[#parts + 1] = r and (name .. "#" .. table.concat(r, ",")) or name
+    end
+    table.sort(parts)
+    return table.concat(parts, "|")
+end
+
+ns.spellRebuilds = 0
+local lastHash
+local function rebuildFromSpells(force)
     C.ScanSpellbook()
+    local h = C.KnownHash() .. "@" .. tostring(UnitLevel and UnitLevel("player"))
+    if not force and h == lastHash then return end
+    lastHash = h
+    ns.spellRebuilds = ns.spellRebuilds + 1
     if ns.Frames and ns.Frames.ready then ns.RunOOC("bindings", ns.Frames.ApplyBindings) end
     if ns.Sequence and ns.Sequence.button then ns.Sequence.Build() end
-    if ns.Goals and ns.Goals.ready then ns.Goals.Refresh() end
+    if ns.Goals and ns.Goals.ready then (ns.Goals.Queue or ns.Goals.Refresh)() end
     if ns.Options and ns.Options.Refresh then ns.Options.Refresh() end
 end
-ns.On("SPELLS_CHANGED", onSpellsChanged)
-ns.On("LEARNED_SPELL_IN_TAB", onSpellsChanged)
--- Downrank zones follow what you know: a level-up or respec rescans out of combat (queued if needed).
--- The rank list comes from the spellbook alone, so these only make sure it is fresh.
-local function onRanksMayChange()
-    if not (ns.db and ns.db.frames.downrank) then return end
-    ns.RunOOC("rankscan", function()
-        C.ScanSpellbook()
-        if ns.Frames and ns.Frames.ready then ns.Frames.ApplyZones() end
-    end)
+ns.RebuildFromSpells = rebuildFromSpells
+
+-- A burst of events (login, respec, training five spells) becomes one rebuild 0.2 s later.
+local spellsPending = false
+local function onSpellsChanged()
+    if spellsPending then return end
+    spellsPending = true
+    local function run() spellsPending = false; rebuildFromSpells(false) end
+    if C_Timer and C_Timer.After then C_Timer.After(0.2, run) else run() end
 end
-ns.On("PLAYER_LEVEL_UP", onRanksMayChange)
+ns.On("SPELLS_CHANGED", onSpellsChanged)
+-- Ranks follow your level and talents too: rescan (out of combat; queued if needed).
+local function onRanksMayChange()
+    -- Forced: UnitLevel can still report the old level this soon, so the hash may not change.
+    ns.RunOOC("rankscan", function() rebuildFromSpells(true) end)
+end
+ns.On("PLAYER_LEVEL_UP", function(_, newLevel)
+    if type(newLevel) == "number" then ns.levelUpTo = newLevel end
+    onRanksMayChange()
+end)
+ns.On("PLAYER_LEVEL_CHANGED", onRanksMayChange)
+
+-- Your level, trusting a just-announced level-up over a UnitLevel that may still lag.
+function ns.PlayerLevel()
+    local l = UnitLevel and UnitLevel("player") or 1
+    if C.issecret(l) or type(l) ~= "number" then l = 1 end
+    if ns.levelUpTo and ns.levelUpTo > l then return ns.levelUpTo end
+    return l
+end
 ns.On("CHARACTER_POINTS_CHANGED", onRanksMayChange)
 ns.On("ACTIVE_TALENT_GROUP_CHANGED", onRanksMayChange)
 
@@ -427,7 +634,6 @@ ns.On("CVAR_UPDATE", function(_, name)
     if name and tostring(name):lower() == "actionbuttonusekeydown" then
         ns.RunOOC("clickedge", function()
             if ns.Frames then ns.Frames.SyncClickEdge() end
-            if ns.Sequence then ns.Sequence.SyncClickEdge() end
         end)
     end
 end)
@@ -453,6 +659,10 @@ local function probe()
     ns.Print("  known spells: %d, click edge: %s", n, ns.ClickEdge())
     ns.Print("  sequence steps built: %s", tostring(ns.Sequence and ns.Sequence.count))
     ns.Print("  auras blocked (secret) this session: %d", C.auraBlocked or 0)
+    for _, r in ipairs(C.RankReport()) do
+        ns.Print("  %s: ranks %s (%s) - thirds cast %s / %s / %s", r.name, r.ranks, r.source,
+            tostring(r.low or "-"), tostring(r.mid or "-"), tostring(r.max or "-"))
+    end
     if ns.BuffWatch and ns.BuffWatch.ReadWeapon and ns.cdb and ns.cdb.buffWatch then
         local ok = pcall(ns.BuffWatch.ReadWeapon, nil)
         local w = ok and ns.BuffWatch.weaponSources
@@ -466,8 +676,8 @@ local function probe()
     end
     if ns.Talents and ns.Talents.ReadActual then
         local a = ns.Talents.ReadActual()
-        local n = 0; for _ in pairs(a or {}) do n = n + 1 end
-        ns.Print("  talents readable via: %s (%d talents with points)", ns.Talents.readMethod or "none", n)
+        local nt = 0; for _ in pairs(a or {}) do nt = nt + 1 end
+        ns.Print("  talents readable via: %s (%d talents with points)", ns.Talents.readMethod or "none", nt)
     end
     for _, e in ipairs((ns.Sequence and ns.Sequence.errors) or {}) do ns.Print("  |cffff4040seq:|r %s", e) end
     for _, e in ipairs(ns.initErrors or {}) do ns.Print("  |cffff4040init:|r %s", e) end
@@ -478,14 +688,19 @@ SLASH_SANCTUM1, SLASH_SANCTUM2 = "/sanc", "/sanctum"
 SlashCmdList.SANCTUM = function(msg)
     local cmd, rest = (msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
     cmd = (cmd or ""):lower()
-    if cmd == "" or cmd == "options" or cmd == "config" then
+    if ns.Insights then ns.Insights.Count("cmd", cmd == "" and "options" or cmd) end
+    if cmd == "insights" or cmd == "insight" then
+        ns.Insights.Command(rest)
+    elseif cmd == "check" or cmd == "checks" then
+        ns.Checks.Command(rest)
+    elseif cmd == "" or cmd == "options" or cmd == "config" then
         ns.Options.Toggle()
     elseif cmd == "lock" or cmd == "unlock" then
         ns.Frames.SetLocked(cmd == "lock")
     elseif cmd == "log" then
         ns.Sequence.ToggleLog()
     elseif cmd == "talents" or cmd == "talent" then
-        ns.Talents.Toggle()
+        ns.Talents.Command(rest)
     elseif cmd == "minimap" then
         ns.Minimap.Toggle()
     elseif cmd == "test" then
@@ -502,6 +717,15 @@ SlashCmdList.SANCTUM = function(msg)
         ns.Sequence.Bind(nil)
     elseif cmd == "seq" then
         ns.Sequence.Report()
+    elseif cmd == "ranks" then
+        local mode = (rest or ""):lower()
+        if mode == "id" or mode == "name" then
+            ns.db.frames.rankCast = mode
+            if ns.Frames and ns.Frames.ready then ns.RunOOC("zones", ns.Frames.ApplyZones) end
+            ns.Print("lower ranks now cast by %s", mode == "id" and "spell id" or "name, e.g. Heal(Rank 2)")
+        else
+            ns.Print("lower ranks cast by %s. /sanc ranks id or /sanc ranks name to change it", ns.db.frames.rankCast)
+        end
     elseif cmd == "probe" then
         probe()
     elseif cmd == "reset" then
@@ -526,6 +750,8 @@ SlashCmdList.SANCTUM = function(msg)
         ns.Print("  /sanc alert - lock/unlock the alert panel   /sanc alert reset|test")
         ns.Print("  /sanc bind <KEY> - bind the sequence button (e.g. /sanc bind F)   /sanc unbind")
         ns.Print("  /sanc seq - sequence status   /sanc defaults - reset click bindings   /sanc reset - positions")
-        ns.Print("  /sanc probe - API diagnostic for the Forever client")
+        ns.Print("  /sanc check - self-check (copy|run)   /sanc probe - full API diagnostic")
+        ns.Print("  /sanc insights - your usage summary (on|off|note <text>|size|reset)")
+        ns.Print("  /sanc talents dump - save the live talent tree for checking")
     end
 end

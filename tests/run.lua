@@ -192,17 +192,17 @@ T("TalentPlan level 15, no API", function()
     local pts = L.ExpandBuild(PT.builds[1].order)
     local plan = L.TalentPlan(pts, 15, nil, 10)
     eq(plan.pointsNow, 6)
-    eq(plan.nextLevel, 16); eq(plan.nextAbbr, "DF"); eq(plan.nextRank, 2)
+    eq(plan.nextLevel, 16); eq(plan.nextAbbr, "HS"); eq(plan.nextRank, 4)
     eq(plan.rows[1].abbr, "IR"); eq(plan.rows[1].planned, 3); eq(plan.rows[1].status, "done")
-    eq(plan.rows[2].abbr, "TF"); eq(plan.rows[2].planned, 2)
-    eq(plan.rows[3].abbr, "DF"); eq(plan.rows[3].planned, 1)
+    eq(plan.rows[2].abbr, "HS"); eq(plan.rows[2].planned, 3)
+    eq(plan.rows[3].abbr, "DF"); eq(plan.rows[3].planned, 0)
     eq(plan.rows[4].status, "future")
     eq(plan.offPlan, nil)
 end)
 -- T: plan compares against actual ranks
 T("TalentPlan with actual ranks", function()
     local pts = L.ExpandBuild(PT.builds[1].order)
-    local plan = L.TalentPlan(pts, 15, { IR = 3, TF = 1, ST = 2 }, 10)
+    local plan = L.TalentPlan(pts, 15, { IR = 3, HS = 1, ST = 2 }, 10)
     eq(plan.rows[1].status, "done"); eq(plan.rows[2].status, "partial")
     eq(table.concat(plan.offPlan, ","), "ST")
     plan = L.TalentPlan(pts, 15, {}, 10)
@@ -291,8 +291,8 @@ T("SpellStatus: talent not in build", function()
 end)
 T("SpellStatus: talent later / due", function()
     local st = L.SpellStatus("Mind Flay", ctxFor(15, {}, "shadow_solo"))
-    eq(st.state, "talent_later"); eq(st.level, 22)
-    st = L.SpellStatus("Mind Flay", ctxFor(23, {}, "shadow_solo"))
+    eq(st.state, "talent_later"); eq(st.level, 24)
+    st = L.SpellStatus("Mind Flay", ctxFor(25, {}, "shadow_solo"))
     eq(st.state, "talent_due"); assert(st.text:find("row 3"), st.text)
 end)
 T("SpellStatus: level vs trainer vs known", function()
@@ -1017,8 +1017,8 @@ T("Druid plan at 25", function()
     eq(plan.pointsNow, 16)
     local st = {}
     for _, r in ipairs(plan.rows) do st[r.abbr] = r.status end
-    eq(st.Swiftm, "future", "Swiftmend is point 19, not yet planned")
-    eq(st.IRejuv, "done"); eq(st.WGrowth, "future")
+    eq(st.Swiftm, "future", "Swiftmend is point 20, not yet planned")
+    eq(st.GoN, "done"); eq(st.IRejuv, "future"); eq(st.WGrowth, "future")
 end)
 -- C15: Shaman Riptide is only reachable after Healing Way is maxed
 T("Shaman Riptide needs Healing Way 3/3", function()
@@ -1079,6 +1079,11 @@ local function mockEnv()
                 GetEffectiveScale = function() return 1 end,
                 HookScript = function(self, s, f) self._scripts[s] = f end,
                 RegisterEvent = function(self, e) events[e] = self end,
+                -- like the client: the frame gets e only for that unit (recorded as "e:unit")
+                RegisterUnitEvent = function(self, e, u1, u2)
+                    events[e .. ":" .. tostring(u1)] = self
+                    if u2 then events[e .. ":" .. tostring(u2)] = self end
+                end,
                 CreateTexture = function() return newObj("Texture") end,
                 CreateFontString = function() return newObj("FontString") end,
             }
@@ -1180,6 +1185,12 @@ T("All files load in TOC order", function()
 end)
 local function fire(event, ...)
     for _, fn in ipairs(sns.handlers[event] or {}) do fn(event, ...) end
+    -- Unit-scoped handlers (ns.OnUnit) get the event only for their own unit, like the client.
+    local unit = ...
+    local byUnit = sns.unitHandlers and sns.unitHandlers[event]
+    if byUnit and unit ~= nil then
+        for _, fn in ipairs(byUnit[unit] or {}) do fn(event, ...) end
+    end
 end
 -- BuffWatch (0.7.1+) only sets BW.dirty on UNIT_AURA and updates on its next OnUpdate frame.
 -- fireAura = fire the event, then run that one frame tick (0.01 s: well under the 0.5 s timer,
@@ -1376,7 +1387,7 @@ T("Level-up prints next talent", function()
     sns.Print = function(fmt, ...) msgs[#msgs + 1] = string.format(fmt, ...) end
     fire("PLAYER_LEVEL_UP", 16)
     sns.Print = oldPrint
-    assert(msgs[1] and msgs[1]:find("Divine Fury 2/5"), tostring(msgs[1]))
+    assert(msgs[1] and msgs[1]:find("Holy Specialization 4/5"), tostring(msgs[1]))
 end)
 T("Sequence holds back unknown spells and announces when learned", function()
     env.SanctumCharDB.sequence = sns.Copy(sns.Data.defaultSequences.PRIEST)
@@ -2377,7 +2388,7 @@ T("Core: version read from mocked GetAddOnMetadata", function()
     end)
     eq(n.version, "5.5.5")
 end)
-local FALLBACK = "0.7.3"   -- single constant: must match the fallback in Core.lua
+local FALLBACK = "0.8.0"   -- single constant: must match the fallback in Core.lua
 T("Core: version falls back to " .. FALLBACK .. " (no API, error, empty, wrong type)", function()
     local _, n = freshCore()
     eq(n.version, FALLBACK, "API missing")
@@ -2576,18 +2587,21 @@ T("Version: TOC '## Version' == CHANGELOG top entry == ns.version fallback", fun
 end)
 
 -- Regression (0.7.0 health bars frozen): UNIT_HEALTH for player and party1 reaches F.UpdateUnit
--- through the frame registered for the event (plain registration).
+-- through the frame registered for the event. 0.8.0: one frame per unit (RegisterUnitEvent),
+-- and nothing is registered for units without a bar (nameplates).
 T("Frames: UNIT_HEALTH for player/party reaches the unit frame update", function()
     local F = sns.Frames
-    local ev = env._events["UNIT_HEALTH"]
-    assert(ev and ev._scripts.OnEvent, "a frame is registered for UNIT_HEALTH")
     local orig, hit = F.UpdateUnit, 0
     F.UpdateUnit = function() hit = hit + 1 end
     for _, u in ipairs({ "player", "party1" }) do
+        local ev = env._events["UNIT_HEALTH:" .. u]
+        assert(ev and ev._scripts.OnEvent, "a frame is registered for UNIT_HEALTH on " .. u)
         local b = F.byUnit[u]
         if b then b:Show() end
         ev._scripts.OnEvent(ev, "UNIT_HEALTH", u)
     end
+    eq(env._events["UNIT_HEALTH:nameplate1"], nil, "no nameplate registration")
+    eq(env._events["UNIT_AURA"], nil, "UNIT_AURA is never registered for every unit")
     F.UpdateUnit = orig
     assert(hit >= 2, "player and party1 health events each updated a frame (hits=" .. hit .. ")")
 end)
@@ -2733,9 +2747,10 @@ T("Downrank ON: zones get ranked spells from learned ranks", function()
     cb:SetChecked(true); cb:GetScript("OnClick")(cb)
     eq(env.SanctumDB.frames.downrank, true)
     for _, z in ipairs(b.zones) do eq(z:IsShown(), true) end
-    eq(b.zones[1]:GetAttribute("spell1"), "Heal(Rank 1)")
+    -- 0.8.0: spells with a rank table cast by spell id (Heal rank 1 = 2054, Renew rank 1 = 139)
+    eq(b.zones[1]:GetAttribute("spell1"), 2054)
     eq(b.zones[3]:GetAttribute("spell1"), "Heal")
-    eq(b.zones[1]:GetAttribute("spell2"), "Renew(Rank 1)")
+    eq(b.zones[1]:GetAttribute("spell2"), 139)
     eq(b:GetAttribute("spell1"), "Heal", "bar itself still unchanged")
 end)
 -- DR18: in combat nothing is touched; it applies on PLAYER_REGEN_ENABLED
@@ -2748,7 +2763,7 @@ T("Downrank toggle in combat is queued, not applied", function()
     sns.db.frames.downrank = false
     sns.Frames.ApplyZones()
     eq(b.zones[1]:IsShown(), true, "untouched in combat")
-    eq(b.zones[1]:GetAttribute("spell1"), "Heal(Rank 1)", "attributes untouched in combat")
+    eq(b.zones[1]:GetAttribute("spell1"), 2054, "attributes untouched in combat")
     env.InCombatLockdown = function() return false end
     fire("PLAYER_REGEN_ENABLED")
     eq(b.zones[1]:IsShown(), false); eq(b.zones[1]:GetAttribute("spell1"), nil)
@@ -2765,7 +2780,7 @@ T("Downrank: level-up picks up new ranks", function()
     end
     fire("PLAYER_LEVEL_UP")
     local b = sns.Frames.buttons[1]
-    eq(b.zones[1]:GetAttribute("spell1"), "Heal(Rank 1)"); eq(b.zones[2]:GetAttribute("spell1"), "Heal(Rank 2)")
+    eq(b.zones[1]:GetAttribute("spell1"), 2054); eq(b.zones[2]:GetAttribute("spell1"), 2055)
     env.SanctumDB.frames.downrank = false
     sns.Frames.ApplyZones()
     eq(b.zones[2]:IsShown(), false)
@@ -3050,6 +3065,26 @@ T("BuffWatch combat: duration learnt; expiry flashes missing; self recast shows 
     eq(BWm.icons[1].state.up, false, "clean read: gone")
     env.GetTime, env.C_Spell, env.C_UnitAuras = oldTime, oldSpell, nil
 end)
+
+-- Extra suites: tests/*_spec.lua, each a chunk called with a context table.
+-- Pure specs use ctx.T, ctx.eq, ctx.L, ctx.D, ctx.ns; smoke specs also get the mocked env.
+do
+    local ctx = { T = T, eq = eq, L = L, D = D, ns = ns, env = env, sns = sns, fire = fire,
+                  tickBW = tickBW, knownSet = knownSet, mockEnv = mockEnv }
+    local specs = {}
+    local p = io.popen and io.popen("ls tests/*_spec.lua 2>/dev/null")
+    if p then for f in p:lines() do specs[#specs + 1] = f end; p:close() end
+    table.sort(specs)
+    for _, f in ipairs(specs) do
+        print("== " .. f)
+        local chunk, err = loadfile(f)
+        if not chunk then fail = fail + 1; print("  FAIL  load " .. f .. "\n        " .. tostring(err))
+        else
+            local ok, e = pcall(chunk, ctx)
+            if not ok then fail = fail + 1; print("  FAIL  run " .. f .. "\n        " .. tostring(e)) end
+        end
+    end
+end
 
 print(("\n%d passed, %d failed"):format(pass, fail))
 os.exit(fail == 0 and 0 or 1)

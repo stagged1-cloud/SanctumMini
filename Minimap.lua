@@ -2,7 +2,7 @@
 -- Self-contained minimap button (no LibDBIcon dependency).
 -- Left-click: options. Right-click: lock/unlock frames. Shift-click: goals panel. Drag: move round the rim.
 
-local ADDON, ns = ...
+local _, ns = ...
 local M = {}
 ns.Minimap = M
 

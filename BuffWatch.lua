@@ -6,7 +6,7 @@
 -- lockable) with its mode button: flash when it is gone, or while it is on you.
 -- Debuffs on you can be tracked too; they always use the panel.
 
-local ADDON, ns = ...
+local _, ns = ...
 local BW = {}
 ns.BuffWatch = BW
 local D, L, C = ns.Data, ns.Logic, ns.C
@@ -18,7 +18,7 @@ local MAX_TRACKED = 8
 local MENU_ROWS = 12
 local PSIZE_MIN, PSIZE_MAX, PGAP, PPAD, PMAX = 24, 96, 4, 6, 12
 local QMARK = "Interface\\Icons\\INV_Misc_QuestionMark"
-local issecret = issecretvalue or function() return false end
+local issecret = ns.C.issecret
 -- Tracked buffs that bounced off a stronger buff: [entry key] = L.NewBounce(...) (0.7.3).
 BW.bounced = {}
 
@@ -267,7 +267,10 @@ function BW.Update()
         end
     end
     -- A blocked read leaves the last known lists in use: hold their state (no expiry-based "missing").
-    local states = L.BuffWatchState(tracked, BW.lastAuras or {}, now, BW.ReadWeapon(auras), BW.lastHarmful or {},
+    -- The weapon tooltip is only read when a weapon imbue is tracked (it was read for every class).
+    local weapon
+    for _, t in ipairs(tracked) do if t.weapon then weapon = BW.ReadWeapon(auras); break end end
+    local states = L.BuffWatchState(tracked, BW.lastAuras or {}, now, weapon, BW.lastHarmful or {},
                                     { helpful = auras == nil, harmful = harmBlocked }, covered)
     -- Seen up for real: the bounce is no longer needed.
     for _, st in ipairs(states) do
@@ -944,16 +947,7 @@ end
 local BOUNCE_WINDOW = 1   -- seconds between the error and the failed cast
 
 -- Spell name from an id, or nil (secret, unknown).
-function BW.SpellName(spellID)
-    if not spellID or issecret(spellID) then return nil end
-    local name
-    if C_Spell and C_Spell.GetSpellName then
-        local ok, n = pcall(C_Spell.GetSpellName, spellID); if ok then name = n end
-    end
-    if not name and GetSpellInfo then local ok, n = pcall(GetSpellInfo, spellID); if ok then name = n end end
-    if issecret(name) then return nil end
-    return name
-end
+function BW.SpellName(spellID) return ns.C.GetSpellName(spellID) end
 
 -- The client's text for the error (English fallback when the global is missing).
 function BW.BOUNCE_TEXT()
@@ -1033,18 +1027,11 @@ function BW.Init()
     BW.WarnOverflow()
     BW.BuildPanel()
     -- Follow the player bar when the frames are laid out again or (un)locked.
-    for _, fn in ipairs({ "Layout", "UpdateLock" }) do
-        local orig = F[fn]
-        F[fn] = function(...)
-            local r = orig(...)
-            BW.Place()
-            return r
-        end
-    end
+    F.OnLayout(BW.Place)
     BW.Place()
-    ns.On("UNIT_AURA", function(_, unit) if unit == "player" then BW.dirty = true end end)
+    ns.OnUnit("UNIT_AURA", "player", function() BW.dirty = true end)
     -- Your imbue casts start the fallback timer (see BW.ReadWeapon).
-    ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, castGUID, spellID)
+    ns.OnUnit("UNIT_SPELLCAST_SUCCEEDED", "player", function(_, unit, castGUID, spellID)
         if unit ~= "player" then return end
         local name = BW.SpellName(spellID)
         if not name then return end
@@ -1061,7 +1048,7 @@ function BW.Init()
         BW.OnBuffCast(name, target)
     end)
     -- "A more powerful spell is already active" (0.7.3): see BW.CheckBounce.
-    ns.On("UNIT_SPELLCAST_SENT", function(_, unit, target, castGUID, spellID)
+    ns.OnUnit("UNIT_SPELLCAST_SENT", "player", function(_, unit, target, castGUID, spellID)
         if unit ~= "player" then return end
         local name = BW.SpellName(spellID)
         if not name then return end
@@ -1071,7 +1058,7 @@ function BW.Init()
         BW.sent = { name = name, target = target, at = GetTime(), guid = castGUID }
         BW.failed, BW.bounceAt = nil, nil   -- a new attempt: older failures are not about it
     end)
-    ns.On("UNIT_SPELLCAST_FAILED", function(_, unit, _, spellID)
+    ns.OnUnit("UNIT_SPELLCAST_FAILED", "player", function(_, unit, _, spellID)
         if unit ~= "player" then return end
         local name = BW.SpellName(spellID)
         if not name then return end
@@ -1086,9 +1073,10 @@ function BW.Init()
     end)
     ns.On("PLAYER_DEAD", function() BW.bounced = {} end)   -- buffs drop on death
     for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST",
-                         "UNIT_INVENTORY_CHANGED", "PLAYER_REGEN_ENABLED" }) do
+                         "PLAYER_REGEN_ENABLED" }) do
         ns.On(e, function() BW.Update() end)
     end
+    ns.OnUnit("UNIT_INVENTORY_CHANGED", "player", function() BW.dirty = true end)
     -- No parent (not UIParent): the driver keeps running while the UI is hidden (Alt-Z).
     BW.driver = CreateFrame("Frame")
     BW.driver:SetScript("OnUpdate", onUpdate)

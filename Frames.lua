@@ -3,7 +3,7 @@
 -- Static unit slots (party units are always contiguous) + RegisterUnitWatch,
 -- so nothing protected is touched in combat.
 
-local ADDON, ns = ...
+local _, ns = ...
 local F = {}
 ns.Frames = F
 
@@ -13,6 +13,16 @@ local TEX = "Interface\\TargetingFrame\\UI-StatusBar"
 local MANA_H = 6
 
 F.buttons, F.byUnit = {}, {}
+F.layoutListeners = {}
+
+-- Other modules follow the bars (layout or lock changes) through this list.
+function F.OnLayout(fn) F.layoutListeners[#F.layoutListeners + 1] = fn end
+local function notifyLayout()
+    for _, fn in ipairs(F.layoutListeners) do
+        local ok, err = pcall(fn)
+        if not ok and ns.ReportError then ns.ReportError("layout listener", err) end
+    end
+end
 F.canDispel, F.rangeSpell, F.report = {}, nil, {}
 
 local FAKE = {
@@ -80,7 +90,8 @@ local function zoneTooltip(z)
         -- Read-only: shows exactly what this zone's attributes will cast (safe in combat).
         local top = b.zones[#b.zones]
         for _, line in ipairs(L.ZoneTooltipLines(z.zone,
-            function(k) return z:GetAttribute(k) end, function(k) return top:GetAttribute(k) end, D.clickSlots)) do
+            function(k) return z:GetAttribute(k) end, function(k) return top:GetAttribute(k) end, D.clickSlots,
+            function(id) return L.RankOfId(D.spellRanks, id) end)) do
             GameTooltip:AddLine(line, 1, 1, 1)
         end
         GameTooltip:Show()
@@ -241,6 +252,17 @@ function F.Layout()
     F.anchor:SetSize(db.width, #F.buttons * (db.height + db.spacing))
     F.anchor:SetScale(db.scale)
     F.PlaceGrip()
+    notifyLayout()
+end
+
+-- Every secure button that click-casts: the bars and their thirds (pets join in 0.9.0).
+function F.AllButtons()
+    local out = {}
+    for _, b in ipairs(F.buttons) do
+        out[#out + 1] = b
+        for _, z in ipairs(b.zones or {}) do out[#out + 1] = z end
+    end
+    return out
 end
 
 -- Bars currently on screen, and the bottom-most one (the grip sits on it).
@@ -272,6 +294,7 @@ end
 function F.UpdateLock()
     F.handle:SetShown(not ns.db.frames.locked)
     if F.grip then F.grip:SetShown(not ns.db.frames.locked) end
+    notifyLayout()
 end
 
 ---------------------------------------------------------------------------
@@ -361,7 +384,11 @@ function F.ApplyZones()
     local on = ns.db.frames.downrank == true
     local zattrs, info
     if on then
-        zattrs, info = L.BuildZoneAttributes(ns.cdb.bindings, D.clickSlots, ns.IsKnown, ns.ranks, D.downrankable)
+        zattrs, info = L.BuildZoneAttributes(ns.cdb.bindings, D.clickSlots, ns.IsKnown, ns.ranks, D.downrankable, {
+            level = ns.PlayerLevel(), rankData = D.spellRanks,
+            window = D.spellRankLevelPenalty and D.spellRankLevelPenalty.window,
+            byName = ns.db.frames.rankCast == "name",
+        })
     end
     for _, b in ipairs(F.buttons) do
         if b.zones then
@@ -381,8 +408,14 @@ function F.ApplyZones()
     F.zoneInfo = info
 end
 
+-- Bars and their thirds follow the click edge (the thirds used to be missed, so they
+-- could stop responding after the CVar changed mid-session).
 function F.SyncClickEdge()
-    for _, b in ipairs(F.buttons) do b:RegisterForClicks(ns.ClickEdge()) end
+    local edge = ns.ClickEdge()
+    for _, b in ipairs(F.buttons) do
+        b:RegisterForClicks(edge)
+        for _, z in ipairs(b.zones or {}) do z:RegisterForClicks(edge) end
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -393,22 +426,14 @@ end
 -- (StatusBar:SetValue, SetAlphaFromBoolean, FontString:SetText), but addon Lua
 -- may not do arithmetic, compare or branch on them. Every value is checked
 -- with issecret() before maths; anything secret goes straight to a widget.
-local issecret = issecretvalue or function() return false end
-F.issecret = issecret
+local issecret = C.issecret
 
 local function plain(v) if issecret(v) then return nil end return v end
 
-local reported = {}
 local function guarded(name, fn)
     return function(b)
         local ok, err = pcall(fn, b)
-        if not ok then
-            local key = name .. tostring(err)
-            if not reported[key] then
-                reported[key] = true
-                ns.Print("|cffff4040%s error (reported once):|r %s", name, tostring(err))
-            end
-        end
+        if not ok then ns.ReportError(name, err) end
     end
 end
 
@@ -509,15 +534,27 @@ local function updateAuras(b)
         return
     end
 
+    -- Each aura list is read once per update (it used to be once per tracked aura).
+    local lists = {}
+    local function list(filter)
+        local l = lists[filter]
+        if not l then
+            l = {}
+            C.ForEachAura(unit, filter, function(a) l[#l + 1] = a end)
+            lists[filter] = l
+        end
+        return l
+    end
+
     -- Tracked aura indicators. Secret aura fields are skipped, never compared.
     local tracked = D.trackedAuras[ns.class] or {}
     local slot = 0
     for _, ta in ipairs(tracked) do
         local found = false
-        C.ForEachAura(unit, ta.filter, function(a)
+        for _, a in ipairs(list(ta.filter)) do
             local name, src = plain(a.name), plain(a.sourceUnit)
-            if name == ta.name and (not ta.mine or src == "player") then found = true; return true end
-        end)
+            if name == ta.name and (not ta.mine or src == "player") then found = true; break end
+        end
         if found then
             slot = slot + 1
             local t = b.ind[slot]
@@ -527,9 +564,9 @@ local function updateAuras(b)
 
     -- Debuffs: dispellable first. Icons are passed through even if secret.
     local debuffs = {}
-    C.ForEachAura(unit, "HARMFUL", function(a)
+    for _, a in ipairs(list("HARMFUL")) do
         debuffs[#debuffs + 1] = { icon = a.icon, dispelName = plain(a.dispelName) }
-    end)
+    end
     b.dispel = L.PickDispel(debuffs, F.canDispel)
     table.sort(debuffs, function(x, y)
         local dx = x.dispelName and F.canDispel[x.dispelName] and 1 or 0
@@ -545,10 +582,11 @@ local function updateAuras(b)
     local gb = D.groupBuff[ns.class]
     if gb and ns.IsKnown(gb[1]) and not InCombatLockdown() and plain(UnitIsDeadOrGhost(unit)) == false then
         local has = false
-        C.ForEachAura(unit, "HELPFUL", function(a)
+        for _, a in ipairs(list("HELPFUL")) do
             local name = plain(a.name)
-            for _, n in ipairs(gb) do if name == n then has = true; return true end end
-        end)
+            for _, n in ipairs(gb) do if name == n then has = true end end
+            if has then break end
+        end
         b.buffDot:SetShown(not has)
     end
     F.UpdateBorder(b)
@@ -690,12 +728,15 @@ function F.Init()
         local b = unit and F.byUnit[unit]
         if b and b:IsShown() then F.UpdateUnit(b) end
     end
-    for _, e in ipairs({ "UNIT_HEALTH", "UNIT_HEALTH_FREQUENT", "UNIT_MAXHEALTH", "UNIT_POWER_UPDATE", "UNIT_POWER_FREQUENT",
+    local units = {}
+    for u in pairs(F.byUnit) do units[#units + 1] = u end
+    table.sort(units)
+    for _, e in ipairs({ "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_POWER_FREQUENT",
                          "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER", "UNIT_CONNECTION", "UNIT_NAME_UPDATE",
                          "UNIT_HEAL_PREDICTION", "UNIT_THREAT_SITUATION_UPDATE" }) do
-        ns.On(e, unitEvent)
+        ns.OnUnit(e, units, unitEvent)
     end
-    ns.On("UNIT_AURA", function(_, unit)
+    ns.OnUnit("UNIT_AURA", units, function(_, unit)
         local b = unit and F.byUnit[unit]
         if b and b:IsShown() then F.UpdateAuras(b) end
     end)

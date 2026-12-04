@@ -5,7 +5,7 @@
 --
 -- Use it by binding a key (/sanc bind F) or with a macro:  /click SanctumSeqButton
 
-local ADDON, ns = ...
+local _, ns = ...
 local S = {}
 ns.Sequence = S
 local L = ns.Logic
@@ -51,7 +51,12 @@ function S.Build()
     b:SetAttribute("sanc-step", 1)
     b:SetAttribute("macrotext", macros[1] or "")
     S.count, S.errors = #macros, errors
-    for _, e in ipairs(errors) do ns.Print("sequence: %s", e) end
+    -- Errors are printed when they change, not on every rebuild.
+    local key = table.concat(errors, "\n")
+    if key ~= S.lastErrorKey then
+        for _, e in ipairs(errors) do ns.Print("sequence: %s", e) end
+        S.lastErrorKey = key
+    end
 end
 
 function S.ResetStep()
@@ -60,7 +65,6 @@ end
 
 -- The sequence button is pinned to the key-UP edge regardless of the
 -- ActionButtonUseKeyDown CVar (same approach as GSE), so one press = one step.
-function S.SyncClickEdge() end
 
 function S.ApplyKeyBinding()
     if InCombatLockdown() then return ns.RunOOC("seqbind", S.ApplyKeyBinding) end
@@ -112,7 +116,8 @@ end
 -- Cast log: every sequence press, every cast you make, and why casts failed.
 -- Saved per character (SanctumCharDB.seqLog) so it survives logout.
 ---------------------------------------------------------------------------
-local LOG_MAX = 300   -- ~10s of hard key-spam, or many minutes of normal play
+local LOG_MAX = 50    -- 0.8.0: was 300 (30 KB of a 38 KB save); casts are only logged near a press
+local CAST_WINDOW = 2 -- seconds after a press in which casts and fails are logged
 local lastPress = 0
 
 -- Wall clock with tenths, built from one source so times never run backwards.
@@ -127,11 +132,7 @@ end
 
 local function spellName(id)
     if not id then return "?" end
-    if C_Spell and C_Spell.GetSpellName then
-        local ok, n = pcall(C_Spell.GetSpellName, id); if ok and n then return n end
-    end
-    if GetSpellInfo then local ok, n = pcall(GetSpellInfo, id); if ok and n then return n end end
-    return tostring(id)
+    return ns.C.GetSpellName(id) or (ns.C.issecret(id) and "?" or tostring(id))
 end
 
 local function push(entry)
@@ -146,18 +147,25 @@ function S.OnStep(step)
     push({ kind = "press", step = step, spell = S.stepLabels and S.stepLabels[step] or "?" })
 end
 
+-- Casts belong in the sequence log only when a press could have caused them, or while
+-- the log window is open (then everything is shown, for checking by hand).
+function S.ShouldLogCast()
+    if S.logFrame and S.logFrame:IsShown() then return true end
+    return GetTime() - lastPress <= CAST_WINDOW
+end
+
 function S.InitLog()
-    local issecret = issecretvalue or function() return false end
-    ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
-        if unit ~= "player" or issecret(spellID) then return end
+    local issecret = ns.C.issecret
+    ns.OnUnit("UNIT_SPELLCAST_SUCCEEDED", "player", function(_, unit, _, spellID)
+        if unit ~= "player" or issecret(spellID) or not S.ShouldLogCast() then return end
         push({ kind = "cast", spell = spellName(spellID) })
     end)
-    ns.On("UNIT_SPELLCAST_FAILED", function(_, unit, _, spellID)
-        if unit ~= "player" or issecret(spellID) then return end
+    ns.OnUnit("UNIT_SPELLCAST_FAILED", "player", function(_, unit, _, spellID)
+        if unit ~= "player" or issecret(spellID) or not S.ShouldLogCast() then return end
         push({ kind = "fail", spell = spellName(spellID) })
     end)
-    ns.On("UNIT_SPELLCAST_INTERRUPTED", function(_, unit, _, spellID)
-        if unit ~= "player" or issecret(spellID) then return end
+    ns.OnUnit("UNIT_SPELLCAST_INTERRUPTED", "player", function(_, unit, _, spellID)
+        if unit ~= "player" or issecret(spellID) or not S.ShouldLogCast() then return end
         push({ kind = "fail", spell = spellName(spellID), reason = "interrupted" })
     end)
     ns.On("UI_ERROR_MESSAGE", function(_, _, msg)
@@ -209,7 +217,7 @@ function S.ToggleLog()
         local topLine = f:CreateTexture(nil, "BORDER", nil, 1); topLine:SetHeight(1)
         topLine:SetPoint("TOPLEFT", 0, -24); topLine:SetPoint("TOPRIGHT", 0, -24); topLine:SetColorTexture(0.30, 0.32, 0.38, 1)
         local t = f:CreateFontString(nil, "OVERLAY", "GameFontNormal"); t:SetPoint("TOPLEFT", 10, -5)
-        t:SetText("Sanctum - sequence cast log (newest first)")
+        t:SetText("Sanctum Mini: sequence cast log (newest first)")
         local close = CreateFrame("Button", nil, f, "UIPanelCloseButton"); close:SetPoint("TOPRIGHT", 2, 2)
         f.lines = {}
         for i = 1, LOG_LINES do
@@ -223,7 +231,7 @@ function S.ToggleLog()
         clear:SetScript("OnClick", function() ns.cdb.seqLog = {}; S.RefreshLog() end)
         local hint = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         hint:SetPoint("LEFT", clear, "RIGHT", 10, 0)
-        hint:SetText("|cff999999Saved on logout to SavedVariables.|r")
+        hint:SetText("|cff999999Casts within 2 s of a press; every cast while open.|r")
         f:SetScript("OnShow", function(self) self:Raise(); S.RefreshLog() end)
         f:Hide()
         S.logFrame = f

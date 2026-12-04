@@ -2,7 +2,7 @@
 -- One window: click-cast bindings (left), display toggles (bottom-left),
 -- sequence editor (right). /sanc opens it.
 
-local ADDON, ns = ...
+local _, ns = ...
 local O = {}
 ns.Options = O
 local D, L = ns.Data, ns.Logic
@@ -609,6 +609,32 @@ local function build()
     end)
     bwB:SetScript("OnLeave", function() GameTooltip:Hide() end)
     f.buffWatchButton = bwB
+    local insB = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    insB:SetSize(100, 22); insB:SetPoint("LEFT", bwB, "RIGHT", 8, 0); insB:SetText("Insights")
+    insB:SetScript("OnClick", function() ns.Insights.Command("") end)
+    insB:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Insights")
+        GameTooltip:AddLine("Which heals, thirds and windows you use, per day.", 1, 1, 1)
+        GameTooltip:AddLine("Kept in your SavedVariables only. /sanc insights off to stop.", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    insB:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    local chkB = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    chkB:SetSize(110, 22); chkB:SetPoint("LEFT", insB, "RIGHT", 8, 0); chkB:SetText("Self-check")
+    chkB:SetScript("OnClick", function()
+        if not InCombatLockdown() then ns.Checks.RunStatic() end
+        ns.Checks.Copy()
+    end)
+    chkB:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Self-check")
+        GameTooltip:AddLine("What this game client supports: ranks, talents, gear APIs.", 1, 1, 1)
+        GameTooltip:AddLine("Runs by itself after login; some checks finish as you play.", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    chkB:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    f.insightsButton, f.checkButton = insB, chkB
 
     f:SetScript("OnShow", O.Refresh)
     f:SetScript("OnHide", function()

@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.8.0] - 2026-12-05 (WoW: Forever 1.60.1)
+
+- Talents brought up to date with the live game. Blizzard changed every healer tree on 15 Oct and 2 Nov, so most planner builds no longer fitted. New trees for Priest, Druid, Paladin and Shaman, and new or updated builds from current guides. Builds with no current source are removed for now: Priest and Druid raid builds (back after raids open), Druid feral and balance levelling, Paladin retribution, Holy Shock and protection, Shaman elemental. If your saved build was removed, the planner falls back to your class default
+- New `/sanc talents dump` saves the live talent tree to your SavedVariables, so the data can be checked against the game
+- Spell data updated: Binding Heal is gone (Holy Binding is passive), Riptide is a heal over time, Bloom replaces Gift of the Earthmother, Blessing of Salvation, Light and Sanctuary and Sanctity Aura are removed, Totemic Projection is now Totemic Call, Righteous Fury is learnt at 10, Lacerate is a talent. Druids get Revive (level 12) on middle click for new characters. New reagent checks: Sacred Candle, Symbol of Kings, Wild Berries and Wild Thornroot. Prayer of Mending and Oath of Light show on the bars
+- Fixed: the Training section of the goals panel showed every spell as "(unavailable)" and could not tell what you had already trained. Forever's trainer returns its list in a different order. Open your class trainer once after updating to rebuild the list
+- Fixed: downranking thirds most likely cast the top rank everywhere, because Forever's spellbook does not list ranks. Lower ranks are now found by spell id and the thirds cast them by id. The left third now skips ranks more than 16 levels below you, which heal far less. If a third casts nothing on your client, `/sanc ranks name` switches to casting by name. Hover a third to see what it casts
+- Fewer wasted reads in combat: a blocked aura list now stops after three tries instead of forty, each list is read once per update, and the party frames only listen to you and your party (not every nameplate)
+- Learning spells no longer rebuilds everything several times over, and sequence errors are printed once, not on every rebuild
+- The weapon tooltip is only read when you track a weapon imbue
+- The sequence cast log keeps 50 entries and only logs casts within 2 seconds of a press (or everything while the log window is open). It was 300 entries of every cast you made
+- New self-check: a few seconds after login it checks what this game client supports (spell ranks, talents, gear and tooltip APIs, which gear addons are loaded). Other checks finish as you play: your first trainer visit, your first click on a third, the first fight with a pet in the group. A problem prints one line in chat. `/sanc check` shows the list, `/sanc check copy` gives text to paste, and Options has a Self-check button
+- New insights: Sanctum Mini counts, per day, which heals you click on which part of which bar, which of those casts went off or failed, sequence presses, alerts and whether you acted on them, which windows you open, time solo, grouped, in dungeons and in combat, and any errors. It stays in your SavedVariables, nothing leaves your PC, and old days are dropped after 45 days. `/sanc insights` shows it, `/sanc insights note <text>` adds a dated note, `/sanc insights off` stops it. Options has an Insights button
+- Tip: Resurrection is not on any click binding by default once you have rebound your buttons. Mouse 5 is a good home for it
+
 ## [0.7.3] - 2026-11-16 (WoW: Forever 1.60.1)
 
 - Sanctum Mini is now a full release, as WoW: Forever is out of beta
