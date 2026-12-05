@@ -2,9 +2,9 @@
 -- Namespace, saved variables, API compat shims, event bus, combat queue, slash commands.
 
 local ADDON, ns = ...
--- Read from the TOC so the login message can't drift; "0.8.1" if the API is missing.
+-- Read from the TOC so the login message can't drift; "0.8.2" if the API is missing.
 local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
-ns.version = "0.8.1"
+ns.version = "0.8.2"
 if getMeta then
     local ok, v = pcall(getMeta, ADDON, "Version")
     if ok and type(v) == "string" and v ~= "" then ns.version = v end
@@ -705,7 +705,7 @@ SlashCmdList.SANCTUM = function(msg)
     elseif cmd == "minimap" then
         ns.Minimap.Toggle()
     elseif cmd == "test" then
-        ns.Frames.ToggleTest()
+        if (rest or ""):lower() == "fight" then ns.Frames.ToggleFight() else ns.Frames.ToggleTest() end
     elseif cmd == "goals" then
         ns.Goals.Toggle()
     elseif cmd == "buffs" or cmd == "buff" then
@@ -751,6 +751,7 @@ SlashCmdList.SANCTUM = function(msg)
         ns.Print("  /sanc alert - lock/unlock the alert panel   /sanc alert reset|test")
         ns.Print("  /sanc bind <KEY> - bind the sequence button (e.g. /sanc bind F)   /sanc unbind")
         ns.Print("  /sanc seq - sequence status   /sanc defaults - reset click bindings   /sanc reset - positions")
+        ns.Print("  /sanc test fight - rehearse with the fake party in a scripted fight")
         ns.Print("  /sanc check - self-check (copy|run)   /sanc probe - full API diagnostic")
         ns.Print("  /sanc insights - your usage summary (on|off|note <text>|size|reset)")
         ns.Print("  /sanc talents dump - save the live talent tree for checking")

@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.8.2] - 2026-12-05 (WoW: Forever 1.60.1)
+
+- New Test fight button in Options (or `/sanc test fight`): the fake party goes through a scripted fight with damage, healing back up, debuffs, aggro moving off the tank, one death and a battle res. Sanctum behaves as in combat (no bar tooltips). Clicking a fake bar shows above it what that third would cast, for example "Heal(Rank 2) on Tankadin", so you can rehearse the thirds and check your bindings. Press the button again to stop; a real fight stops it too. Rehearsal clicks are counted as "test" in insights
+
 ## [0.8.1] - 2026-12-05 (WoW: Forever 1.60.1)
 
 - Bar tooltips no longer get in the way: in combat, hovering your bars shows no tooltip at all (tick "Tooltips in combat" in Options to have them back)

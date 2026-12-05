@@ -2388,7 +2388,7 @@ T("Core: version read from mocked GetAddOnMetadata", function()
     end)
     eq(n.version, "5.5.5")
 end)
-local FALLBACK = "0.8.1"   -- single constant: must match the fallback in Core.lua
+local FALLBACK = "0.8.2"   -- single constant: must match the fallback in Core.lua
 T("Core: version falls back to " .. FALLBACK .. " (no API, error, empty, wrong type)", function()
     local _, n = freshCore()
     eq(n.version, FALLBACK, "API missing")

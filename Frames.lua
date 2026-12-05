@@ -84,7 +84,16 @@ end
 -- the corner; out of combat a short line for the third, the full binding list with Shift.
 function F.TooltipAllowed()
     if ns.db.frames.combatTooltips then return true end
-    return not (InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")))
+    return not F.InCombat()
+end
+
+-- In combat for real, or in a rehearsal fight (F.simCombat, see Test fight below).
+function F.InCombat()
+    if F.simCombat then return true end
+    if InCombatLockdown() then return true end
+    local c = UnitAffectingCombat and UnitAffectingCombat("player")
+    if C.issecret(c) then return true end
+    return c and true or false
 end
 
 local function describeId(id) return L.RankOfId(D.spellRanks, id) end
@@ -670,6 +679,7 @@ end
 ---------------------------------------------------------------------------
 function F.ToggleTest()
     if InCombatLockdown() then ns.Print("not in combat"); return end
+    if F.test and F.fight then F.StopFight(true) end
     F.test = not F.test
     for _, b in ipairs(F.buttons) do
         if b.unit ~= "player" then
@@ -685,6 +695,124 @@ function F.ToggleTest()
     end
     F.UpdateAll()
     ns.Print("test mode %s", F.test and "on" or "off")
+end
+
+---------------------------------------------------------------------------
+-- Test fight (0.8.2): the fake party in a scripted fight, with the addon behaving as in
+-- combat (tooltips hidden). Clicks on a fake bar cannot cast (nobody real to target), so a
+-- line above the bar says what would have gone off. Ends on its button, /sanc test fight,
+-- turning test mode off, or a real fight starting.
+---------------------------------------------------------------------------
+local FIGHT_TICK = 0.5
+local DEBUFFS = { "Magic", "Poison", "Disease", "Curse" }
+
+-- One step of the fight script. Pure apart from the fake tables; n = tick number.
+function F.FightStep(fakes, n, rand)
+    rand = rand or math.random
+    for unit, f in pairs(fakes) do
+        if not f.dead then
+            local hit = (unit == "party1") and 0.06 or 0.03
+            if rand() < 0.35 then f.hp = f.hp - hit * (1 + rand() * 2) end
+            f.hp = math.min(1, f.hp + 0.015)
+            f.mana = math.max(0, (f.mana or 1) - 0.004)
+            if f.hp <= 0 then f.hp = 0; f.dead = true; f.diedAt = n end
+            if rand() < 0.04 then f.debuff = f.debuff and nil or DEBUFFS[math.random(#DEBUFFS)] end
+        elseif f.diedAt and n - f.diedAt >= 20 then
+            f.dead, f.diedAt, f.hp = false, nil, 0.4   -- battle res
+        end
+        f.aggro = false
+    end
+    local tank = fakes.party1
+    if tank then tank.aggro = true end
+    if n % 16 >= 12 then   -- now and then something else pulls threat
+        local other = fakes["party" .. (2 + (n % 3))]
+        if other then other.aggro = true; if tank then tank.aggro = false end end
+    end
+end
+
+local function freshFakes()
+    local out = {}
+    for unit, f in pairs(FAKE) do
+        local c = {}
+        for k, v in pairs(f) do c[k] = v end
+        c.dead, c.hp = false, math.max(c.hp, 0.6)
+        out[unit] = c
+    end
+    return out
+end
+
+function F.FightTick()
+    if not F.fight then return end
+    F.fightN = (F.fightN or 0) + 1
+    F.FightStep(F.fightFakes, F.fightN)
+    for _, b in ipairs(F.buttons) do
+        if b.unit ~= "player" then b.fake = F.fightFakes[b.unit] end
+    end
+    F.UpdateAll()
+end
+
+function F.StartFight()
+    if InCombatLockdown() then ns.Print("not in combat"); return end
+    if not F.test then F.ToggleTest() end
+    F.fightFakes, F.fightN = freshFakes(), 0
+    F.fight, F.simCombat = true, true
+    GameTooltip:Hide()
+    if C_Timer and C_Timer.NewTicker then
+        F.fightTicker = C_Timer.NewTicker(FIGHT_TICK, F.FightTick)
+    else
+        local acc = 0
+        F.fightTicker = F.fightTicker or CreateFrame("Frame")
+        F.fightTicker:SetScript("OnUpdate", function(_, e)
+            acc = acc + e
+            if acc >= FIGHT_TICK then acc = 0; F.FightTick() end
+        end)
+    end
+    F.FightTick()
+    ns.Print("test fight started: click the fake bars to rehearse, tooltips act as in combat. Stop it with the same button")
+    if ns.Options and ns.Options.Refresh then ns.Options.Refresh() end
+end
+
+function F.StopFight(quiet)
+    if not F.fight then return end
+    F.fight, F.simCombat = false, false
+    if F.fightTicker then
+        if F.fightTicker.Cancel then F.fightTicker:Cancel(); F.fightTicker = nil
+        elseif F.fightTicker.SetScript then F.fightTicker:SetScript("OnUpdate", nil) end
+    end
+    for _, b in ipairs(F.buttons) do
+        if b.unit ~= "player" and F.test then b.fake = FAKE[b.unit] end
+        if b.castText then b.castText:Hide() end
+    end
+    F.UpdateAll()
+    if not quiet then ns.Print("test fight stopped") end
+    if ns.Options and ns.Options.Refresh then ns.Options.Refresh() end
+end
+
+function F.ToggleFight()
+    if F.fight then F.StopFight() else F.StartFight() end
+end
+
+-- What a click on a fake bar would have cast, shown above that bar for a moment.
+function F.ShowWouldCast(btn, button)
+    local bar = btn.bar or btn
+    local f = bar.fake
+    if not f or UnitExists(bar.unit) or not ns.Insights then return end
+    local _, value = ns.Insights.ResolveClick(btn, button)
+    if not bar.castText then
+        bar.castText = bar.overlay:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        bar.castText:SetPoint("BOTTOM", bar, "TOP", 0, 2)
+    end
+    local text = (value == "-" and "nothing bound" or value) .. " on " .. (f.name or "?")
+    if f.dead and value ~= "-" then text = text .. " (dead)" end
+    bar.castText:SetText(text)
+    bar.castText:Show()
+    bar.castShownAt = GetTime()
+    F.lastWouldCast = text
+    if C_Timer and C_Timer.After then
+        C_Timer.After(1.5, function()
+            if bar.castShownAt and GetTime() - bar.castShownAt >= 1.4 then bar.castText:Hide() end
+        end)
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -760,6 +888,8 @@ function F.Init()
     ns.On("GROUP_ROSTER_UPDATE", F.UpdateAll)
     ns.On("PLAYER_ENTERING_WORLD", F.UpdateAll)
     ns.On("PLAYER_REGEN_DISABLED", F.UpdateAll)
+    -- A real fight ends a rehearsal one.
+    ns.On("PLAYER_REGEN_DISABLED", function() if F.fight then F.StopFight() end end)
     -- Entering combat with the cursor resting on a bar: put its tooltip away.
     ns.On("PLAYER_REGEN_DISABLED", function()
         if F.TooltipAllowed() or not GameTooltip.GetOwner then return end
@@ -780,6 +910,12 @@ function F.Init()
             if b:IsShown() then F.UpdateRange(b); F.UpdateBorder(b) end
         end
     end)
+    -- Rehearsal clicks on fake bars (read-only hook, after the secure click).
+    for _, btn in ipairs(F.AllButtons()) do
+        btn:HookScript("PostClick", function(self, button)
+            if self.bar and self.bar.fake or self.fake then pcall(F.ShowWouldCast, self, button) end
+        end)
+    end
     F.ready = true
     F.UpdateAll()
 end
