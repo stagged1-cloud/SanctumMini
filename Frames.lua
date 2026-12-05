@@ -800,6 +800,7 @@ end
 
 -- What a click on a fake bar would have cast, shown above that bar for a moment.
 function F.ShowWouldCast(btn, button)
+    if not ns.db.frames.fightCastText then return end
     local bar = btn.bar or btn
     local f = bar.fake
     if not f or UnitExists(bar.unit) or not ns.Insights then return end

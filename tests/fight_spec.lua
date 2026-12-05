@@ -42,6 +42,7 @@ T("Test fight: a click on a fake bar says what the third would cast", function()
     z.zone = "low"
     z:SetAttribute("type1", "spell"); z:SetAttribute("spell1", 2055)
     env._shift = false
+    env.SanctumDB.frames.fightCastText = true
     local oldUE = env.UnitExists
     env.UnitExists = function(u) return u == "player" end
     F.ShowWouldCast(z, "LeftButton")
@@ -97,6 +98,13 @@ T("Test fight: the right third names its top rank", function()
     F.ShowWouldCast(z, "RightButton")
     env.UnitExists, sns.ranks = oldUE, oldRanks
     eq(F.lastWouldCast, "Power Word: Shield (Rank 5, top) on " .. bar.fake.name)
+    -- off (the default): nothing shown
+    env.SanctumDB.frames.fightCastText = false
+    F.lastWouldCast = nil
+    env.UnitExists = function(u) return u == "player" end
+    F.ShowWouldCast(z, "RightButton")
+    env.UnitExists = oldUE
+    eq(F.lastWouldCast, nil, "cast text off by default")
     F.StopFight(true)
     if F.test then F.ToggleTest() end
 end)

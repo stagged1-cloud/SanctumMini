@@ -2,9 +2,9 @@
 -- Namespace, saved variables, API compat shims, event bus, combat queue, slash commands.
 
 local ADDON, ns = ...
--- Read from the TOC so the login message can't drift; "0.8.3" if the API is missing.
+-- Read from the TOC so the login message can't drift; "0.8.4" if the API is missing.
 local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
-ns.version = "0.8.3"
+ns.version = "0.8.4"
 if getMeta then
     local ok, v = pcall(getMeta, ADDON, "Version")
     if ok and type(v) == "string" and v ~= "" then ns.version = v end
@@ -294,7 +294,8 @@ local defaults = {
                spacing = 3, classColours = true, showMana = true, showSelfFirst = true,
                downrank = false,     -- optional three-zone rank bars, off by default
                rankCast = "id",      -- how a third casts a lower rank: "id" (spell id) or "name" ("Heal(Rank 2)")
-               combatTooltips = false },   -- bar and third tooltips in combat (off: none at all)
+               combatTooltips = false,     -- bar and third tooltips in combat (off: none at all)
+               fightCastText = false },    -- Test fight: show what a fake-bar click would cast
     minimap = { shown = true, angle = 200 },
     goals = { shown = true, x = 320, y = 120, point = "CENTER", enchantFromLevel = 15, onlyProblems = false },
 }

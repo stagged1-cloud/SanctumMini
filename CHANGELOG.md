@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.8.4] - 2026-12-05 (WoW: Forever 1.60.1)
+
+- Test fight no longer shows what each click would cast, unless you tick the new "Test fight: show casts" option in Options (off by default)
+
 ## [0.8.3] - 2026-12-05 (WoW: Forever 1.60.1)
 
 - The right third now names the rank it casts, for example "Power Word: Shield (Rank 5, top)", in its tooltip and in Test fight. It still casts by name, so it always uses your best rank

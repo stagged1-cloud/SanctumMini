@@ -440,6 +440,19 @@ local function build()
     -- Display toggles
     local y0 = -58 - #D.clickSlots * 24 - 10
     local h2 = label(f, "Display", "GameFontNormal"); h2:SetPoint("TOPLEFT", 12, y0)
+    -- 0.8.4: Test fight cast text, off by default (on the heading row, no layout shift).
+    local fctGet = function() return ns.db.frames.fightCastText end
+    local fctCb = checkbox(f, "Test fight: show casts", fctGet,
+        function(v) ns.db.frames.fightCastText = v and true or false end)
+    fctCb:SetPoint("TOPLEFT", 162, y0 + 4)
+    fctCb:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Test fight: show casts")
+        GameTooltip:AddLine("When ticked, clicking a fake bar in Test fight shows", 1, 1, 1)
+        GameTooltip:AddLine("what that third would have cast above the bar.", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    fctCb:SetScript("OnLeave", function() GameTooltip:Hide() end)
     local fdb, gdb = ns.db.frames, ns.db.goals
     local function relayout() ns.RunOOC("layout", function() ns.Frames.Layout(); ns.Frames.UpdateAll() end) end
     local opts = {
@@ -464,6 +477,7 @@ local function build()
         f.checks[#f.checks + 1] = { cb = cb, get = o[2] }
         cb:SetPoint("TOPLEFT", 12 + col * 150, y0 - 18 - rowN * 24)
     end
+    f.checks[#f.checks + 1] = { cb = fctCb, get = fctGet }
     -- 0.8.1: bar tooltips in combat, off by default (beside the enchant level, no layout shift).
     local tipCb = checkbox(f, "Tooltips in combat", function() return fdb.combatTooltips end,
         function(v) fdb.combatTooltips = v and true or false end)
@@ -659,8 +673,8 @@ local function build()
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine("Test fight")
         GameTooltip:AddLine("A fake party in a scripted fight: damage, debuffs, aggro, a death.", 1, 1, 1)
-        GameTooltip:AddLine("Sanctum acts as in combat. Clicking a fake bar shows what", 1, 1, 1)
-        GameTooltip:AddLine("that third would cast. Ends if a real fight starts.", 1, 1, 1)
+        GameTooltip:AddLine("Sanctum acts as in combat. Ends if a real fight starts.", 1, 1, 1)
+        GameTooltip:AddLine("Tick \"Test fight: show casts\" to see what each click would cast.", 1, 1, 1)
         GameTooltip:Show()
     end)
     fightB:SetScript("OnLeave", function() GameTooltip:Hide() end)
