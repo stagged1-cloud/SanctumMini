@@ -27,13 +27,14 @@ local function fs(parent, text, template)
     return f
 end
 
--- A drawn bar: green health fill, name, and its parts separated by thin lines.
+-- A drawn bar: full green fill (a healthy bar, so no part looks unused), and its parts
+-- separated by thin lines.
 local function drawBar(parent, style, w, h)
     local bar = CreateFrame("Frame", nil, parent)
     bar:SetSize(w, h)
     local bg = bar:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(0.08, 0.08, 0.1, 1)
     local hp = bar:CreateTexture(nil, "BORDER"); hp:SetPoint("TOPLEFT", 1, -1); hp:SetPoint("BOTTOMLEFT", 1, 1)
-    hp:SetWidth((w - 2) * 0.7); hp:SetColorTexture(0.15, 0.55, 0.2, 1)
+    hp:SetWidth(w - 2); hp:SetColorTexture(0.15, 0.55, 0.2, 1)
     local n = #style.parts
     local part = w / n
     for i, text in ipairs(style.parts) do
@@ -54,7 +55,7 @@ end
 
 function SC.Build()
     local f = CreateFrame("Frame", "SanctumStyleChooser", UIParent, "BackdropTemplate")
-    f:SetSize(660, 300); f:SetPoint("CENTER", 0, 80)
+    f:SetSize(660, 236); f:SetPoint("CENTER", 0, 80)
     f:SetFrameStrata("DIALOG"); f:SetClampedToScreen(true)
     f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing)
@@ -71,7 +72,7 @@ function SC.Build()
     f.cards = {}
     for i, st in ipairs(STYLES) do
         local card = CreateFrame("Frame", nil, f)
-        card:SetSize(206, 236); card:SetPoint("TOPLEFT", 10 + (i - 1) * 216, -34)
+        card:SetSize(206, 172); card:SetPoint("TOPLEFT", 10 + (i - 1) * 216, -34)
         local cbg = card:CreateTexture(nil, "BACKGROUND"); cbg:SetAllPoints(); cbg:SetColorTexture(1, 1, 1, 0.04)
         card.border = card:CreateTexture(nil, "BORDER"); card.border:SetPoint("TOPLEFT", -1, 1); card.border:SetPoint("BOTTOMRIGHT", 1, -1)
         card.border:SetColorTexture(1, 0.82, 0, 0.8)
@@ -82,7 +83,7 @@ function SC.Build()
         end
         local bar = drawBar(card, st, 180, 28); bar:SetPoint("TOP", 0, -50)
         local t = fs(card, st.text); t:SetPoint("TOPLEFT", 12, -92); t:SetWidth(182); t:SetJustifyH("LEFT")
-        card.current = fs(card, "|cffffd100Current|r"); card.current:SetPoint("BOTTOM", 0, 40)
+        card.current = fs(card, "|cffffd100Current|r"); card.current:SetPoint("BOTTOMRIGHT", -10, 16)
         local b = CreateFrame("Button", nil, card, "UIPanelButtonTemplate")
         b:SetSize(120, 22); b:SetPoint("BOTTOM", 0, 12); b:SetText("Use this")
         b:SetScript("OnClick", function() SC.Pick(st.mode) end)
