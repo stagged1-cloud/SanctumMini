@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.8.5] - 2026-12-05 (WoW: Forever 1.60.1)
+
+- Click-casting rows now say "Left click", "Shift + Right click", "Mouse button 4" and so on, under the heading "Mouse clicks on any bar", so they cannot be mistaken for the three parts of one bar. Tooltips use the same names
+
 ## [0.8.4] - 2026-12-05 (WoW: Forever 1.60.1)
 
 - Test fight no longer shows what each click would cast, unless you tick the new "Test fight: show casts" option in Options (off by default)

@@ -15,18 +15,18 @@ local D = ns.Data
 -- key = attribute modifier prefix + mouse button number.
 ---------------------------------------------------------------------------
 D.clickSlots = {
-    { key = "1",        mod = "",       button = 1, label = "Left" },
-    { key = "2",        mod = "",       button = 2, label = "Right" },
-    { key = "3",        mod = "",       button = 3, label = "Middle" },
-    { key = "shift-1",  mod = "shift-", button = 1, label = "Shift + Left" },
-    { key = "shift-2",  mod = "shift-", button = 2, label = "Shift + Right" },
-    { key = "shift-3",  mod = "shift-", button = 3, label = "Shift + Middle" },
-    { key = "ctrl-1",   mod = "ctrl-",  button = 1, label = "Ctrl + Left" },
-    { key = "ctrl-2",   mod = "ctrl-",  button = 2, label = "Ctrl + Right" },
-    { key = "alt-1",    mod = "alt-",   button = 1, label = "Alt + Left" },
-    { key = "alt-2",    mod = "alt-",   button = 2, label = "Alt + Right" },
-    { key = "4",        mod = "",       button = 4, label = "Mouse 4" },
-    { key = "5",        mod = "",       button = 5, label = "Mouse 5" },
+    { key = "1",        mod = "",       button = 1, label = "Left click" },
+    { key = "2",        mod = "",       button = 2, label = "Right click" },
+    { key = "3",        mod = "",       button = 3, label = "Middle click" },
+    { key = "shift-1",  mod = "shift-", button = 1, label = "Shift + Left click" },
+    { key = "shift-2",  mod = "shift-", button = 2, label = "Shift + Right click" },
+    { key = "shift-3",  mod = "shift-", button = 3, label = "Shift + Middle click" },
+    { key = "ctrl-1",   mod = "ctrl-",  button = 1, label = "Ctrl + Left click" },
+    { key = "ctrl-2",   mod = "ctrl-",  button = 2, label = "Ctrl + Right click" },
+    { key = "alt-1",    mod = "alt-",   button = 1, label = "Alt + Left click" },
+    { key = "alt-2",    mod = "alt-",   button = 2, label = "Alt + Right click" },
+    { key = "4",        mod = "",       button = 4, label = "Mouse button 4" },
+    { key = "5",        mod = "",       button = 5, label = "Mouse button 5" },
 }
 
 -- Binding values:

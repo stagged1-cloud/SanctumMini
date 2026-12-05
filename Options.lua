@@ -401,18 +401,19 @@ local function build()
     close:SetPoint("TOPRIGHT", 2, 2)
 
     -- Click-casting
-    local h1 = label(f, "Click-casting - click an icon to pick a spell", "GameFontNormal")
+    -- 0.8.5: says mouse clicks, so nobody reads the rows as the three parts of one bar.
+    local h1 = label(f, "Mouse clicks on any bar - click an icon to pick a spell", "GameFontNormal")
     h1:SetPoint("TOPLEFT", 12, -36)
     f.rows = {}
     for i, slot in ipairs(D.clickSlots) do
         local y = -58 - (i - 1) * 24
-        local l = label(f, slot.label); l:SetPoint("TOPLEFT", 12, y - 4); l:SetWidth(86)
+        local l = label(f, slot.label); l:SetPoint("TOPLEFT", 12, y - 4); l:SetWidth(112)
         local pb = CreateFrame("Button", nil, f)
-        pb:SetSize(20, 20); pb:SetPoint("TOPLEFT", 100, y)
+        pb:SetSize(20, 20); pb:SetPoint("TOPLEFT", 126, y)
         local icon = pb:CreateTexture(nil, "ARTWORK"); icon:SetAllPoints(); icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         local phl = pb:CreateTexture(nil, "HIGHLIGHT"); phl:SetAllPoints(); phl:SetColorTexture(1, 1, 1, 0.3)
-        local eb = editBox(f, 168); eb:SetPoint("TOPLEFT", 132, y)
-        local st = label(f, ""); st:SetPoint("TOPLEFT", 308, y - 4); st:SetWidth(150)
+        local eb = editBox(f, 150); eb:SetPoint("TOPLEFT", 156, y)
+        local st = label(f, ""); st:SetPoint("TOPLEFT", 318, y - 4); st:SetWidth(115)
         local row = { slot = slot, edit = eb, status = st, icon = icon }
         row.pick = function(item, shift)
             local cur = L.Trim(ns.cdb.bindings[slot.key] or "")

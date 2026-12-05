@@ -253,3 +253,9 @@ T("Self-check: a click the game explained (error, failed) is not a rank miss", f
     for _ = 1, 4 do I.OnClick(z, "RightButton"); I.Explain() end
     eq(K.zoneMisses, 0)
 end)
+
+T("Click-cast rows name mouse clicks, not bar parts", function()
+    for _, s in ipairs(D.clickSlots) do
+        assert(s.label:find("click$") or s.label:find("^Mouse button %d$"), s.label)
+    end
+end)
