@@ -25,7 +25,7 @@ globals = {
 
 read_globals = {
     -- Lua / WoW stdlib helpers not in lua51 std
-    "date", "time", "debugstack", "GetTalentTabInfo", "issecretvalue", "geterrorhandler", "IsPlayerSpell", "IsSpellKnown", "TooltipDataProcessor", "IsAddOnLoaded", "IsInGroup", "hooksecurefunc", "UnitCastingInfo", "UnitChannelInfo",
+    "date", "time", "debugstack", "GetTalentTabInfo", "issecretvalue", "geterrorhandler", "IsPlayerSpell", "IsSpellKnown", "TooltipDataProcessor", "IsAddOnLoaded", "IsInGroup", "hooksecurefunc", "UnitCastingInfo", "UnitChannelInfo", "IsHarmfulSpell",
     "strsplit", "strtrim", "tinsert", "tremove", "wipe",
 
     -- Namespaced APIs

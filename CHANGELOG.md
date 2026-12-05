@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.4] - 2026-12-05 (WoW: Forever 1.60.1)
+
+- Spell per third: the spell picker lists every rank you know, for example Heal (top rank), Heal (Rank 1) to Heal (Rank 4), so each third can cast an exact rank. "Top rank" always casts your best rank and upgrades when you train. Ranks more than 16 levels below you are greyed and marked weak. A chosen rank casts by spell id; if you no longer know it, that third casts the click's normal spell
+- The grid's picker opens beside the grid instead of over it, hides damage spells unless you tick "Show all spells", and drops the fallback hint that does not apply there. Boxes show ranks short, for example "Heal R2"
+- The spell picker's last row no longer overlaps its footer
+
 ## [0.9.3] - 2026-12-05 (WoW: Forever 1.60.1)
 
 - Bar style chooser: the "Current" tag moved to the top right of the card, clear of the button

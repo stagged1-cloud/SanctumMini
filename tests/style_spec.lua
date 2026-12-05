@@ -138,3 +138,59 @@ T("Chooser bars: outlined, and the fill rises and falls within the bar", functio
     local b = f.cards[1].bar
     assert(b.hp:GetWidth() > 0, "fill drawn")
 end)
+
+---------------------------------------------------------------------------
+-- 0.9.4: every rank in the grid picker, exact ranks per third
+---------------------------------------------------------------------------
+T("PickerRankItems: top rank plus each known rank, weak ranks marked, damage filter", function()
+    local list = { { name = "Heal" }, { name = "Fear Ward" }, { name = "Mind Blast" } }
+    local items = L.PickerRankItems(list, { Heal = { 1, 2, 3, 4 } }, 40,
+        function(n) return n == "Heal" and { 16, 22, 28, 34 } or nil end, 16,
+        function(n) return n == "Mind Blast" end)
+    local names = {}
+    for _, it in ipairs(items) do names[#names + 1] = it.name end
+    eq(table.concat(names, ","), "Heal (top rank),Heal (Rank 1), weak,Heal (Rank 2), weak,Heal (Rank 3),Heal (Rank 4),Fear Ward")
+    eq(items[1].value, "Heal"); eq(items[3].value, "Heal(Rank 2)"); eq(items[2].weak, true)
+    eq(#L.PickerRankItems(list, {}, 40, nil, 16, nil), 3, "no filter: everything")
+    eq(L.ShortCell("Heal(Rank 2)"), "Heal R2"); eq(L.ShortCell("Renew"), "Renew")
+end)
+
+T("Exact rank in a third casts that rank by id; an unknown rank falls back", function()
+    local spells = { ["1"] = { low = "Heal(Rank 2)", mid = "Heal(Rank 9)", max = "Heal" } }
+    local z = L.BuildZoneAttributes({ ["1"] = "Renew" }, D.clickSlots, isKnown, { Heal = { 1, 2, 3 } }, D.downrankable,
+        { mode = "spells", spells = spells, rankData = D.spellRanks })
+    eq(z.low.spell1, 2055, "Heal rank 2 by id")
+    eq(z.mid.spell1, "Renew", "rank 9 not known: the click's spell")
+    eq(z.max.spell1, "Heal")
+    local byName = L.BuildZoneAttributes({ ["1"] = "Renew" }, D.clickSlots, isKnown, { Heal = { 1, 2, 3 } }, D.downrankable,
+        { mode = "spells", spells = spells, rankData = D.spellRanks, byName = true })
+    eq(byName.low.spell1, "Heal(Rank 2)")
+end)
+
+T("Grid picker: opens beside the grid, ranks listed, no fallback hint", function()
+    env.InCombatLockdown = function() return false end
+    env.SlashCmdList.SANCTUM("style spells")
+    local O = sns.Options
+    if not (O.frame and O.frame:IsShown()) then env.SlashCmdList.SANCTUM("") end
+    O.Refresh()
+    local oldList, oldRanks = sns.spellList, sns.ranks
+    sns.spellList = { { name = "Heal", icon = 1 }, { name = "Renew", icon = 2 } }
+    sns.ranks = { Heal = { 1, 2, 3 } }
+    local cell = O.frame.grid.rows[1].cells.low
+    cell._scripts.OnClick(cell, "LeftButton")
+    local p = O.picker
+    eq(p.gridMode, true); eq(p.hint:IsShown(), false); eq(p.allSpells:IsShown(), true)
+    local names = {}
+    for _, it in ipairs(p.items) do names[#names + 1] = it.name end
+    assert(table.concat(names, ","):find("Heal (Rank 2)", 1, true), table.concat(names, ","))
+    -- pick rank 2
+    for _, it in ipairs(p.items) do if it.value == "Heal(Rank 2)" then p.onPick(it) end end
+    eq(sns.cdb.zones.spells["1"].low, "Heal(Rank 2)")
+    eq(O.frame.grid.rows[1].cells.low.text:GetText(), "Heal R2")
+    -- the normal click list keeps its picker
+    O.OpenPicker(env.UIParent, "Left click", function() end)
+    eq(p.gridMode, false); eq(p.hint:IsShown(), true)
+    sns.spellList, sns.ranks = oldList, oldRanks
+    sns.cdb.zones.spells = {}
+    env.SlashCmdList.SANCTUM("style bar")
+end)

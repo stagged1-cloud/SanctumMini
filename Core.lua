@@ -2,9 +2,9 @@
 -- Namespace, saved variables, API compat shims, event bus, combat queue, slash commands.
 
 local ADDON, ns = ...
--- Read from the TOC so the login message can't drift; "0.9.3" if the API is missing.
+-- Read from the TOC so the login message can't drift; "0.9.4" if the API is missing.
 local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
-ns.version = "0.9.3"
+ns.version = "0.9.4"
 if getMeta then
     local ok, v = pcall(getMeta, ADDON, "Version")
     if ok and type(v) == "string" and v ~= "" then ns.version = v end
@@ -284,6 +284,23 @@ function ns.IsHelpful(name)
         if ok and r ~= nil then return r and true or false end
     end
     return false
+end
+
+-- Damage only (0.9.4, for the grid picker's filter): the client calls it harmful and not
+-- helpful. Spells that can go either way (Dispel Magic, Penance) are kept. Unknown: kept.
+local EITHER_WAY = { ["Dispel Magic"] = true, Penance = true, ["Holy Shock"] = true }
+function ns.IsDamageOnly(name)
+    if EITHER_WAY[name] or HELPFUL_FALLBACK[name] then return false end
+    local function ask(fnA, fnB)
+        local fn = fnA or fnB
+        if not fn then return nil end
+        local ok, r = pcall(fn, name)
+        if ok and not C.issecret(r) and r ~= nil then return r and true or false end
+        return nil
+    end
+    local harmful = ask(C_Spell and C_Spell.IsSpellHarmful, IsHarmfulSpell)
+    local helpful = ask(C_Spell and C_Spell.IsSpellHelpful, IsHelpfulSpell)
+    return harmful == true and helpful ~= true
 end
 
 ---------------------------------------------------------------------------

@@ -62,6 +62,39 @@ function L.ResolveCell(value, isKnown)
     return L.ResolveBinding(v, isKnown)
 end
 
+-- Grid picker entries (0.9.4): one per spell, and for spells you know in several ranks a
+-- "top rank" entry (plain name, follows training) plus one entry per known rank. A rank learnt
+-- more than `window` levels below `level` is marked weak. levelsFor(name) -> { [rank] = lvl }.
+-- skip(name) -> true hides a spell (the damage filter). Returns { name, value, spell, rank, weak }.
+function L.PickerRankItems(spellList, ranks, level, levelsFor, window, skip)
+    local out = {}
+    for _, sp in ipairs(spellList or {}) do
+        if not (skip and skip(sp.name)) then
+            local list = ranks and ranks[sp.name]
+            if type(list) == "table" and #list > 1 then
+                out[#out + 1] = { name = sp.name .. " (top rank)", value = sp.name, icon = sp.icon, spell = true }
+                local lv = type(levelsFor) == "function" and levelsFor(sp.name) or nil
+                for _, r in ipairs(list) do
+                    local learnt = lv and lv[r]
+                    local weak = type(level) == "number" and type(learnt) == "number" and learnt < level - (window or 16)
+                    out[#out + 1] = { name = ("%s (Rank %d)%s"):format(sp.name, r, weak and ", weak" or ""),
+                                      value = ("%s(Rank %d)"):format(sp.name, r), icon = sp.icon, spell = true,
+                                      rank = r, weak = weak }
+                end
+            else
+                out[#out + 1] = { name = sp.name, value = sp.name, icon = sp.icon, spell = true }
+            end
+        end
+    end
+    return out
+end
+
+-- Short text for a grid box: "Heal(Rank 2)" -> "Heal R2".
+function L.ShortCell(v)
+    if type(v) ~= "string" then return v end
+    return (v:gsub("%s*%(Rank (%d+)%)$", " R%1"))
+end
+
 -- Bar styles (0.9.0), per character:
 --   "bar"    each click casts one spell, wherever you click on the bar
 --   "ranks"  each third casts a different rank of the click's spell (downranking)
@@ -246,6 +279,23 @@ function L.BuildZoneAttributes(bindings, slots, isKnown, ranks, canDownrank, opt
             if type(row) == "table" then
                 for _, zone in ipairs(L.ZONES) do
                     local kind, spell = L.ResolveCell(row[zone], isKnown)
+                    -- An exact rank: cast by spell id like the rank style; a rank you do not
+                    -- know (any more) falls back to the click's own spell.
+                    if kind == "spell" and spell then
+                        local rname, r = spell:match("^(.-)%(Rank (%d+)%)$")
+                        r = tonumber(r)
+                        if rname and r then
+                            local have = type(ranks) == "table" and ranks[rname]
+                            local knownRank = not have
+                            if have then for _, x in ipairs(have) do if x == r then knownRank = true end end end
+                            if not knownRank then
+                                kind, spell = "none", nil
+                            else
+                                local rd = opts.rankData and opts.rankData[rname]
+                                if rd and rd[r] and rd[r].id and not opts.byName then spell = rd[r].id end
+                            end
+                        end
+                    end
                     local tKey, sKey = slot.mod .. "type" .. slot.button, slot.mod .. "spell" .. slot.button
                     local z = zones[zone]
                     if kind == "spell" and spell then z[tKey] = "spell"; z[sKey] = spell

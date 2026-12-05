@@ -69,7 +69,7 @@ local SPECIAL = {
 
 local function buildPicker()
     local p = CreateFrame("Frame", "SanctumSpellPicker", UIParent)
-    p:SetSize(250, 46 + PICK_ROWS * 20)
+    p:SetSize(250, 66 + PICK_ROWS * 20)   -- room for the footer below the last row
     p:SetFrameStrata("FULLSCREEN_DIALOG")
     p:EnableMouse(true)
     p:EnableMouseWheel(true)
@@ -81,6 +81,11 @@ local function buildPicker()
     p.title = label(p, "Pick a spell", "GameFontNormal"); p.title:SetPoint("TOPLEFT", 8, -6)
     local close = CreateFrame("Button", nil, p, "UIPanelCloseButton"); close:SetSize(20, 20); close:SetPoint("TOPRIGHT", 0, 0)
     local hint = label(p, "|cff999999type to filter - shift-click adds a fallback|r"); hint:SetPoint("BOTTOMLEFT", 8, 4)
+    p.hint = hint
+    -- Grid mode only: damage spells are hidden unless this is ticked.
+    p.allSpells = checkbox(p, "Show all spells", function() return p.showAll end, function(v) p.showAll = v; p.offset = 0; p:Fill() end)
+    p.allSpells:SetPoint("BOTTOMLEFT", 4, 2)
+    p.allSpells:Hide()
     p.filter = editBox(p, 220); p.filter:SetPoint("TOPLEFT", 12, -22)
     p.offset = 0
     p.rows = {}
@@ -105,9 +110,20 @@ local function buildPicker()
                 if f == "" or it.name:lower():find(f, 1, true) then items[#items + 1] = it end
             end
         end
-        for _, sp in ipairs(ns.spellList or {}) do
-            if f == "" or sp.name:lower():find(f, 1, true) then
-                items[#items + 1] = { name = sp.name, value = sp.name, icon = sp.icon, spell = true }
+        if self.gridMode then
+            local lvl = ns.PlayerLevel and ns.PlayerLevel() or nil
+            local win = D.spellRankLevelPenalty and D.spellRankLevelPenalty.window
+            local all = L.PickerRankItems(ns.spellList, ns.ranks, lvl,
+                function(n) return L.RankLevels(D.spellRanks and D.spellRanks[n]) end, win,
+                (not self.showAll) and ns.IsDamageOnly or nil)
+            for _, it in ipairs(all) do
+                if f == "" or it.name:lower():find(f, 1, true) then items[#items + 1] = it end
+            end
+        else
+            for _, sp in ipairs(ns.spellList or {}) do
+                if f == "" or sp.name:lower():find(f, 1, true) then
+                    items[#items + 1] = { name = sp.name, value = sp.name, icon = sp.icon, spell = true }
+                end
             end
         end
         self.items = items
@@ -118,7 +134,8 @@ local function buildPicker()
             r.item = it
             if it then
                 r.icon:SetTexture(it.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
-                r.text:SetText(it.name)
+                r.icon:SetDesaturated(it.weak and true or false)
+                r.text:SetText(it.weak and ("|cff888888" .. it.name .. "|r") or it.name)
                 r:Show()
             else
                 r:Hide()
@@ -136,16 +153,26 @@ local function buildPicker()
     return p
 end
 
-function O.OpenPicker(anchor, title, onPick, noSpecials)
+-- gridMode (0.9.4): every known rank listed, damage spells hidden unless "Show all spells",
+-- no fallback hint, and the picker sits beside the grid instead of over it.
+function O.OpenPicker(anchor, title, onPick, noSpecials, gridMode)
     O.picker = O.picker or buildPicker()
     local p = O.picker
     p.onPick = onPick
     p.noSpecials = noSpecials
+    p.gridMode = gridMode and true or false
+    p.hint:SetShown(not p.gridMode)
+    p.allSpells:SetShown(p.gridMode)
+    if p.gridMode then p.allSpells:SetChecked(p.showAll and true or false) end
     p.title:SetText(title)
     p.filter:SetText("")
     p.offset = 0
     p:ClearAllPoints()
-    p:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 4, 0)
+    if p.gridMode and O.frame then
+        p:SetPoint("TOPLEFT", O.frame, "TOPLEFT", 440, -50)
+    else
+        p:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 4, 0)
+    end
     p:Fill()
     p:Show()
 end
@@ -240,7 +267,7 @@ function O.BuildGrid(f)
                 O.OpenPicker(self, slot.label .. ", " .. THIRD_NAMES[zone]:lower(), function(item)
                     setCell(slot.key, zone, item.value)
                     if O.picker then O.picker:Hide() end
-                end)
+                end, false, true)
             end)
             c:SetScript("OnEnter", function(self)
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -287,7 +314,7 @@ function O.RefreshGrid()
                     local icon = resolvedIcon(v)
                     c.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
                     c.icon:SetDesaturated(icon == nil)
-                    c.text:SetText(v)
+                    c.text:SetText(L.ShortCell(v))
                 else
                     local base = L.Trim(ns.cdb.bindings[key] or "")
                     c.icon:SetTexture(resolvedIcon(base) or "Interface\\Icons\\INV_Misc_QuestionMark")
