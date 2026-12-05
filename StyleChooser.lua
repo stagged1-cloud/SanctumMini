@@ -27,14 +27,22 @@ local function fs(parent, text, template)
     return f
 end
 
--- A drawn bar: full green fill (a healthy bar, so no part looks unused), and its parts
--- separated by thin lines.
+-- A drawn bar: a white outline round the whole bar, a green health fill that rises and falls
+-- like a bar in play (see SC.Animate), and its parts separated by thin lines.
 local function drawBar(parent, style, w, h)
     local bar = CreateFrame("Frame", nil, parent)
     bar:SetSize(w, h)
     local bg = bar:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(0.08, 0.08, 0.1, 1)
     local hp = bar:CreateTexture(nil, "BORDER"); hp:SetPoint("TOPLEFT", 1, -1); hp:SetPoint("BOTTOMLEFT", 1, 1)
-    hp:SetWidth(w - 2); hp:SetColorTexture(0.15, 0.55, 0.2, 1)
+    hp:SetWidth((w - 2) * 0.7); hp:SetColorTexture(0.15, 0.55, 0.2, 1)
+    bar.hp, bar.fillW = hp, w - 2
+    for _, side in ipairs({ { "TOPLEFT", "TOPRIGHT", nil, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", nil, 1 },
+                            { "TOPLEFT", "BOTTOMLEFT", 1 }, { "TOPRIGHT", "BOTTOMRIGHT", 1 } }) do
+        local e = bar:CreateTexture(nil, "OVERLAY", nil, 2)
+        e:SetPoint(side[1]); e:SetPoint(side[2])
+        if side[3] then e:SetWidth(side[3]) else e:SetHeight(side[4]) end
+        e:SetColorTexture(1, 1, 1, 0.85)
+    end
     local n = #style.parts
     local part = w / n
     for i, text in ipairs(style.parts) do
@@ -82,6 +90,8 @@ function SC.Build()
             local cap = fs(card, "|cffaaaaaa" .. st.caption .. "|r"); cap:SetPoint("TOP", 0, -34)
         end
         local bar = drawBar(card, st, 180, 28); bar:SetPoint("TOP", 0, -50)
+        bar.phase = i * 2.1
+        card.bar = bar
         local t = fs(card, st.text); t:SetPoint("TOPLEFT", 12, -92); t:SetWidth(182); t:SetJustifyH("LEFT")
         card.current = fs(card, "|cffffd100Current|r"); card.current:SetPoint("BOTTOMRIGHT", -10, 16)
         local b = CreateFrame("Button", nil, card, "UIPanelButtonTemplate")
@@ -90,9 +100,27 @@ function SC.Build()
         card.button, card.mode = b, st.mode
         f.cards[i] = card
     end
+    -- The bars rise and fall while the window is open (OnUpdate stops when it is hidden).
+    f.t = 0
+    f:SetScript("OnUpdate", function(self, elapsed) SC.Animate(self, elapsed) end)
     f:Hide()
     SC.frame = f
     return f
+end
+
+-- Health between about 45% and 95%, a slow wave with a little wobble, different per card.
+function SC.Fill(t, phase)
+    local v = 0.70 + 0.20 * math.sin(t * 1.1 + phase) + 0.05 * math.sin(t * 3.7 + phase * 2)
+    if v < 0.05 then v = 0.05 elseif v > 1 then v = 1 end
+    return v
+end
+
+function SC.Animate(f, elapsed)
+    f.t = (f.t or 0) + (elapsed or 0)
+    for _, card in ipairs(f.cards) do
+        local b = card.bar
+        if b and b.hp then b.hp:SetWidth(b.fillW * SC.Fill(f.t, b.phase)) end
+    end
 end
 
 function SC.Refresh()

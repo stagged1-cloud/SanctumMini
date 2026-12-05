@@ -122,3 +122,19 @@ T("Insights record the bar style", function()
     local cfg = sns.Insights.ConfigSnapshot()
     eq(cfg.style, sns.BarStyle())
 end)
+
+T("Chooser bars: outlined, and the fill rises and falls within the bar", function()
+    local SC = sns.StyleChooser
+    local lo, hi = 1, 0
+    for i = 0, 200 do
+        local v = SC.Fill(i * 0.1, 2.1)
+        if v < lo then lo = v end
+        if v > hi then hi = v end
+    end
+    assert(lo >= 0.05 and hi <= 1, "stays inside the bar")
+    assert(hi - lo > 0.3, "visibly moves")
+    local f = SC.frame or SC.Build()
+    SC.Animate(f, 0.5)
+    local b = f.cards[1].bar
+    assert(b.hp:GetWidth() > 0, "fill drawn")
+end)

@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.9.2] - 2026-12-05 (WoW: Forever 1.60.1)
+
+- Bar style chooser: each drawn bar has a white outline, and its health rises and falls like a bar in play
+
 ## [0.9.1] - 2026-12-05 (WoW: Forever 1.60.1)
 
 - Bar style chooser tidied: the drawn bars are fully filled, so no third looks unused, and the window is shorter with each button closer to its text
