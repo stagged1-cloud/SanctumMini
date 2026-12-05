@@ -93,7 +93,7 @@ function SC.Build()
         bar.phase = i * 2.1
         card.bar = bar
         local t = fs(card, st.text); t:SetPoint("TOPLEFT", 12, -92); t:SetWidth(182); t:SetJustifyH("LEFT")
-        card.current = fs(card, "|cffffd100Current|r"); card.current:SetPoint("BOTTOMRIGHT", -10, 16)
+        card.current = fs(card, "|cffffd100Current|r"); card.current:SetPoint("TOPRIGHT", -8, -34)
         local b = CreateFrame("Button", nil, card, "UIPanelButtonTemplate")
         b:SetSize(120, 22); b:SetPoint("BOTTOM", 0, 12); b:SetText("Use this")
         b:SetScript("OnClick", function() SC.Pick(st.mode) end)

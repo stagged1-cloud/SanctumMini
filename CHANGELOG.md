@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.9.3] - 2026-12-05 (WoW: Forever 1.60.1)
+
+- Bar style chooser: the "Current" tag moved to the top right of the card, clear of the button
+
 ## [0.9.2] - 2026-12-05 (WoW: Forever 1.60.1)
 
 - Bar style chooser: each drawn bar has a white outline, and its health rises and falls like a bar in play
