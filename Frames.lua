@@ -97,6 +97,12 @@ function F.InCombat()
 end
 
 local function describeId(id) return L.RankOfId(D.spellRanks, id) end
+-- Your best known rank of a spell, when you know more than one (for "(Rank 5, top)").
+function F.TopRank(name)
+    local list = ns.ranks and ns.ranks[name]
+    if type(list) == "table" and #list > 1 then return list[#list] end
+    return nil
+end
 
 local function zoneTooltip(z)
     local b = z.bar
@@ -112,11 +118,11 @@ local function zoneTooltip(z)
         GameTooltip:AddLine(label, 0.7, 0.7, 0.7)
         local top = b.zones[#b.zones]
         for _, line in ipairs(L.ZoneTooltipLines(z.zone, get, function(k) return top:GetAttribute(k) end,
-            D.clickSlots, describeId)) do
+            D.clickSlots, describeId, F.TopRank)) do
             GameTooltip:AddLine(line, 1, 1, 1)
         end
     else
-        GameTooltip:AddLine(L.ZoneShortLine(z.zone, get, describeId), 1, 1, 1)
+        GameTooltip:AddLine(L.ZoneShortLine(z.zone, get, describeId, F.TopRank), 1, 1, 1)
         GameTooltip:AddLine("Shift: every binding", 0.5, 0.5, 0.5)
     end
     GameTooltip:Show()
@@ -797,7 +803,10 @@ function F.ShowWouldCast(btn, button)
     local bar = btn.bar or btn
     local f = bar.fake
     if not f or UnitExists(bar.unit) or not ns.Insights then return end
-    local _, value = ns.Insights.ResolveClick(btn, button)
+    local slotKey, value, id = ns.Insights.ResolveClick(btn, button)
+    local mod, num = slotKey:match("^(.-)(%d)$")
+    local raw = id or (mod and btn:GetAttribute((mod or "") .. "spell" .. num))
+    if raw and value ~= "-" and value:sub(1, 1) ~= "@" then value = L.DisplaySpell(raw, describeId, F.TopRank) end
     if not bar.castText then
         bar.castText = bar.overlay:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         bar.castText:SetPoint("BOTTOM", bar, "TOP", 0, 2)

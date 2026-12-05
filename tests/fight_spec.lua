@@ -46,7 +46,7 @@ T("Test fight: a click on a fake bar says what the third would cast", function()
     env.UnitExists = function(u) return u == "player" end
     F.ShowWouldCast(z, "LeftButton")
     env.UnitExists = oldUE
-    eq(F.lastWouldCast, "Heal(Rank 2) on " .. bar.fake.name)
+    eq(F.lastWouldCast, "Heal (Rank 2) on " .. bar.fake.name)
     eq(bar.castText:GetText(), F.lastWouldCast)
     F.StopFight(true)
     if F.test then F.ToggleTest() end
@@ -70,5 +70,33 @@ T("Test fight: a real fight ends it; the button and slash toggle it", function()
     eq(F.fight, true); eq(b:GetText(), "Stop test")
     b._scripts.OnClick(b)
     eq(F.fight, false); eq(b:GetText(), "Test fight")
+    if F.test then F.ToggleTest() end
+end)
+
+T("DisplaySpell: ranked, by id, top rank labelled, plain otherwise", function()
+    local L, D = ctx.L, ctx.D
+    local top = function(n) return n == "Power Word: Shield" and 5 or nil end
+    eq(L.DisplaySpell("Power Word: Shield", nil, top), "Power Word: Shield (Rank 5, top)")
+    eq(L.DisplaySpell("Power Word: Shield(Rank 4)", nil, top), "Power Word: Shield (Rank 4)")
+    eq(L.DisplaySpell(2055, function(id) return L.RankOfId(D.spellRanks, id) end), "Heal (Rank 2)")
+    eq(L.DisplaySpell("Fear Ward", nil, top), "Fear Ward")
+    eq(L.ZoneShortLine("max", function(k) return k == "spell2" and "Power Word: Shield" or nil end, nil, top),
+        "Right third: Power Word: Shield (Rank 5, top)")
+end)
+
+T("Test fight: the right third names its top rank", function()
+    local F = sns.Frames
+    F.StartFight()
+    local bar = F.buttons[2]
+    local z = bar.zones[3]
+    z.zone = "max"
+    z:SetAttribute("type2", "spell"); z:SetAttribute("spell2", "Power Word: Shield")
+    local oldRanks, oldUE = sns.ranks, env.UnitExists
+    sns.ranks = { ["Power Word: Shield"] = { 1, 2, 3, 4, 5 } }
+    env.UnitExists = function(u) return u == "player" end
+    F.ShowWouldCast(z, "RightButton")
+    env.UnitExists, sns.ranks = oldUE, oldRanks
+    eq(F.lastWouldCast, "Power Word: Shield (Rank 5, top) on " .. bar.fake.name)
+    F.StopFight(true)
     if F.test then F.ToggleTest() end
 end)

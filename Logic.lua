@@ -223,7 +223,7 @@ end
 -- from what it casts). get(key) / getMax(key) read the zone's and the right-hand zone's attributes.
 -- Returns a list of strings, one per spell binding; never writes anything.
 -- describe(v) (optional) turns a numeric spell id into "Heal", 2.
-function L.ZoneTooltipLines(zone, get, getMax, slots, describe)
+function L.ZoneTooltipLines(zone, get, getMax, slots, describe, topRank)
     local lines = {}
     if type(get) == "function" then
         for _, slot in ipairs(slots or {}) do
@@ -238,7 +238,9 @@ function L.ZoneTooltipLines(zone, get, getMax, slots, describe)
                 local name, rank = v:match("^(.-)%(Rank (%d+)%)$")
                 local text
                 if rank then text = ("%s (Rank %s)"):format(name, rank)
-                elseif zone == "max" then text = v .. " (highest rank)"
+                elseif zone == "max" then
+                    local top = type(topRank) == "function" and topRank(v) or nil
+                    text = top and ("%s (Rank %d, top)"):format(v, top) or (v .. " (highest rank)")
                 elseif type(getMax) == "function" and getMax(key) == v then text = v .. " - same as the right third"
                 else text = v end
                 lines[#lines + 1] = slot.label .. ": " .. text
@@ -249,21 +251,34 @@ function L.ZoneTooltipLines(zone, get, getMax, slots, describe)
     return lines
 end
 
+-- Display text for what a click casts (0.8.3). "Heal(Rank 2)" -> "Heal (Rank 2)"; a numeric id
+-- via describe(id); a plain name (cast as your best rank) -> "Power Word: Shield (Rank 5, top)"
+-- when topRank(name) knows the number, else the plain name. Display only: casting is unchanged.
+function L.DisplaySpell(v, describe, topRank)
+    if type(v) == "number" then
+        local name, rank
+        if type(describe) == "function" then name, rank = describe(v) end
+        if name and rank then return ("%s (Rank %d)"):format(name, rank) end
+        return "spell " .. v
+    end
+    if type(v) ~= "string" or v == "" then return v end
+    local n, r = v:match("^(.-)%s*%(Rank (%d+)%)$")
+    if n then return ("%s (Rank %s)"):format(n, r) end
+    local top = type(topRank) == "function" and topRank(v) or nil
+    if type(top) == "number" then return ("%s (Rank %d, top)"):format(v, top) end
+    return v
+end
+
 -- One short line for a third: "Left third: Heal (Rank 2) / Renew (Rank 1)" from its left and
 -- right click. describe(id) names a numeric spell id. Never more than one line.
-function L.ZoneShortLine(zone, get, describe)
+function L.ZoneShortLine(zone, get, describe, topRank)
     local label = ({ low = "Left third", mid = "Middle third", max = "Right third" })[zone] or "Bar"
     local parts = {}
     for _, key in ipairs({ "spell1", "spell2" }) do
         local v = type(get) == "function" and get(key) or nil
-        if type(v) == "number" then
-            local name, rank
-            if type(describe) == "function" then name, rank = describe(v) end
-            v = name and rank and ("%s (Rank %d)"):format(name, rank) or nil
-        end
-        if type(v) == "string" and v ~= "" then
-            local n, r = v:match("^(.-)%s*%(Rank (%d+)%)$")
-            parts[#parts + 1] = n and ("%s (Rank %s)"):format(n, r) or v
+        if v ~= nil and v ~= "" then
+            local text = L.DisplaySpell(v, describe, topRank)
+            if type(text) == "string" and not text:find("^spell %d") then parts[#parts + 1] = text end
         end
     end
     if #parts == 0 then return label .. ": nothing bound" end

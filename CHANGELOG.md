@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.8.3] - 2026-12-05 (WoW: Forever 1.60.1)
+
+- The right third now names the rank it casts, for example "Power Word: Shield (Rank 5, top)", in its tooltip and in Test fight. It still casts by name, so it always uses your best rank
+
 ## [0.8.2] - 2026-12-05 (WoW: Forever 1.60.1)
 
 - New Test fight button in Options (or `/sanc test fight`): the fake party goes through a scripted fight with damage, healing back up, debuffs, aggro moving off the tank, one death and a battle res. Sanctum behaves as in combat (no bar tooltips). Clicking a fake bar shows above it what that third would cast, for example "Heal(Rank 2) on Tankadin", so you can rehearse the thirds and check your bindings. Press the button again to stop; a real fight stops it too. Rehearsal clicks are counted as "test" in insights
