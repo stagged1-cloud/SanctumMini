@@ -151,7 +151,8 @@ function O.OpenPicker(anchor, title, onPick, noSpecials)
 end
 
 local function resolvedIcon(value)
-    local kind, spell = L.ResolveBinding(value, ns.IsKnown)
+    local kind, spell = L.ResolveCell(value or "", ns.IsKnown)
+    if spell then spell = spell:gsub("%(Rank %d+%)$", "") end
     if kind == "target" then return SPECIAL[1].icon end
     if kind == "menu" then return SPECIAL[2].icon end
     if spell then
@@ -168,6 +169,134 @@ local function statusText(r)
     if r.kind == "menu" then return "|cff00ff00unit menu|r" end
     if r.spell then return "|cff00ff00> " .. r.spell .. "|r" end
     return "|cffff4040not known yet|r"
+end
+
+---------------------------------------------------------------------------
+-- Spell-per-third grid (0.9.0): rows are mouse clicks, columns the three thirds of any bar.
+-- An empty cell casts that click's normal spell. Shown instead of the click list in that style.
+---------------------------------------------------------------------------
+local THIRD_NAMES = { low = "Left third", mid = "Middle third", max = "Right third" }
+local THIRD_COLOURS = { low = "|cff5999ff", mid = "|cff66ff80", max = "|cffffcc4d" }
+local GRID_X = { low = 126, mid = 226, max = 326 }
+
+local function cellValue(key, zone)
+    local row = ns.cdb.zones.spells[key]
+    return row and row[zone] or nil
+end
+
+local function setCell(key, zone, v)
+    local spells = ns.cdb.zones.spells
+    v = v and L.Trim(v) or ""
+    if v == "" then
+        if spells[key] then spells[key][zone] = nil; if next(spells[key]) == nil then spells[key] = nil end end
+    else
+        spells[key] = spells[key] or {}
+        spells[key][zone] = v
+    end
+    if InCombatLockdown() then ns.Print("third saved - applies when combat ends") end
+    ns.Frames.ApplyZones()
+    O.Refresh()
+end
+O.SetCell = setCell
+
+function O.BuildGrid(f)
+    local g = CreateFrame("Frame", nil, f)
+    g:SetPoint("TOPLEFT", 0, 0); g:SetSize(440, 360)
+    g:Hide()
+    f.grid = g
+    local all = checkbox(g, "All clicks", function() return ns.cdb.zones.showAll end, function(v)
+        ns.cdb.zones.showAll = v and true or false
+        O.Refresh()
+    end)
+    all:SetPoint("TOPLEFT", 10, -54)
+    all:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("All clicks")
+        GameTooltip:AddLine("Show every mouse click and modifier, not just left and right click.", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    all:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    g.allCb = all
+    for zone, x in pairs(GRID_X) do
+        local h = label(g, THIRD_COLOURS[zone] .. THIRD_NAMES[zone] .. "|r"); h:SetPoint("TOPLEFT", x + 2, -58)
+    end
+    g.rows = {}
+    for i, slot in ipairs(D.clickSlots) do
+        local r = { slot = slot, cells = {} }
+        r.label = label(g, slot.label); r.label:SetWidth(112)
+        for _, zone in ipairs(L.ZONES) do
+            local c = CreateFrame("Button", nil, g)
+            c:SetSize(96, 20)
+            c:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            local bg = c:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(1, 1, 1, 0.04)
+            local hl = c:CreateTexture(nil, "HIGHLIGHT"); hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, 0.12)
+            c.icon = c:CreateTexture(nil, "ARTWORK"); c.icon:SetSize(16, 16); c.icon:SetPoint("LEFT", 2, 0)
+            c.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            c.text = label(c, ""); c.text:SetPoint("LEFT", c.icon, "RIGHT", 3, 0); c.text:SetWidth(74)
+            c.text:SetJustifyH("LEFT"); if c.text.SetWordWrap then c.text:SetWordWrap(false) end
+            c.zone, c.slot = zone, slot
+            c:SetScript("OnClick", function(self, button)
+                if button == "RightButton" then setCell(slot.key, zone, nil); return end
+                O.OpenPicker(self, slot.label .. ", " .. THIRD_NAMES[zone]:lower(), function(item)
+                    setCell(slot.key, zone, item.value)
+                    if O.picker then O.picker:Hide() end
+                end)
+            end)
+            c:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:AddLine(slot.label .. ", " .. THIRD_NAMES[zone]:lower())
+                local v = cellValue(slot.key, zone)
+                if v then GameTooltip:AddLine("Casts " .. v, 1, 1, 1)
+                else GameTooltip:AddLine("Empty: casts this click's normal spell (" .. (L.Trim(ns.cdb.bindings[slot.key] or "") ~= ""
+                    and ns.cdb.bindings[slot.key] or "nothing") .. ")", 1, 1, 1) end
+                GameTooltip:AddLine("Click to pick a spell, right-click to clear.", 0.7, 0.7, 0.7)
+                GameTooltip:Show()
+            end)
+            c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            r.cells[zone] = c
+        end
+        g.rows[i] = r
+    end
+end
+
+function O.RefreshGrid()
+    local f = O.frame
+    if not f or not f.grid then return end
+    local spellsMode = ns.BarStyle() == "spells"
+    f.grid:SetShown(spellsMode)
+    for _, row in ipairs(f.rows) do for _, w in ipairs(row.widgets) do w:SetShown(not spellsMode) end end
+    f.h1:SetText(spellsMode and "Each third of any bar - click a box to pick a spell"
+        or "Mouse clicks on any bar - click an icon to pick a spell")
+    if not spellsMode then return end
+    local g = f.grid
+    g.allCb:SetChecked(ns.cdb.zones.showAll)
+    local n = 0
+    for _, r in ipairs(g.rows) do
+        local key = r.slot.key
+        local show = ns.cdb.zones.showAll or key == "1" or key == "2"
+        r.label:SetShown(show)
+        for _, c in pairs(r.cells) do c:SetShown(show) end
+        if show then
+            n = n + 1
+            local y = -76 - (n - 1) * 22
+            r.label:ClearAllPoints(); r.label:SetPoint("TOPLEFT", 12, y - 4)
+            for zone, c in pairs(r.cells) do
+                c:ClearAllPoints(); c:SetPoint("TOPLEFT", GRID_X[zone], y)
+                local v = cellValue(key, zone)
+                if v then
+                    local icon = resolvedIcon(v)
+                    c.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+                    c.icon:SetDesaturated(icon == nil)
+                    c.text:SetText(v)
+                else
+                    local base = L.Trim(ns.cdb.bindings[key] or "")
+                    c.icon:SetTexture(resolvedIcon(base) or "Interface\\Icons\\INV_Misc_QuestionMark")
+                    c.icon:SetDesaturated(true)
+                    c.text:SetText("|cff777777" .. (base ~= "" and base or "-") .. "|r")
+                end
+            end
+        end
+    end
 end
 
 function O.Refresh()
@@ -195,6 +324,8 @@ function O.Refresh()
     for _, c in ipairs(f.checks or {}) do c.cb:SetChecked(c.get()) end
     if f.modeButton then f.modeButton:SetText(ns.cdb.sequence.mode == "priority" and "Mode: Priority" or "Mode: In turn") end
     if not f.enchLvl:HasFocus() then f.enchLvl:SetText(tostring(ns.db.goals.enchantFromLevel)) end
+    if f.styleButton then f.styleButton:SetText(L.BAR_STYLE_NAMES[ns.BarStyle()]) end
+    O.RefreshGrid()
 end
 
 local function saveBinding(row)
@@ -414,7 +545,7 @@ local function build()
         local phl = pb:CreateTexture(nil, "HIGHLIGHT"); phl:SetAllPoints(); phl:SetColorTexture(1, 1, 1, 0.3)
         local eb = editBox(f, 150); eb:SetPoint("TOPLEFT", 156, y)
         local st = label(f, ""); st:SetPoint("TOPLEFT", 318, y - 4); st:SetWidth(115)
-        local row = { slot = slot, edit = eb, status = st, icon = icon }
+        local row = { slot = slot, edit = eb, status = st, icon = icon, widgets = { l, pb, eb, st } }
         row.pick = function(item, shift)
             local cur = L.Trim(ns.cdb.bindings[slot.key] or "")
             local v = item.value
@@ -437,6 +568,8 @@ local function build()
         eb:SetScript("OnEditFocusLost", function() saveBinding(row) end)
         f.rows[i] = row
     end
+    f.h1 = h1
+    O.BuildGrid(f)
 
     -- Display toggles
     local y0 = -58 - #D.clickSlots * 24 - 10
@@ -465,11 +598,6 @@ local function build()
         { "Goals: problems only", function() return gdb.onlyProblems end, function(v) gdb.onlyProblems = v; ns.Goals.Refresh() end },
         { "Minimap icon", function() return ns.db.minimap.shown end, function() ns.Minimap.Toggle() end },
         { "Test mode (fake party)", function() return ns.Frames.test end, function() ns.Frames.ToggleTest() end },
-        { "Downranking zones", function() return fdb.downrank end, function(v)
-            fdb.downrank = v
-            if InCombatLockdown() then ns.Print("downranking zones will change when combat ends") end
-            ns.Frames.ApplyZones()
-        end },
     }
     for i, o in ipairs(opts) do
         local col, rowN = (i - 1) % 3, math.floor((i - 1) / 3)
@@ -479,6 +607,22 @@ local function build()
         cb:SetPoint("TOPLEFT", 12 + col * 150, y0 - 18 - rowN * 24)
     end
     f.checks[#f.checks + 1] = { cb = fctCb, get = fctGet }
+    -- 0.9.0: the bar style (was the "Downranking zones" tick), same place in the grid.
+    local styleB = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    styleB:SetSize(140, 20); styleB:SetPoint("TOPLEFT", 312, y0 - 18 - 2 * 24)
+    styleB:SetScript("OnClick", function() if ns.StyleChooser then ns.StyleChooser.Show() end end)
+    styleB:SetScript("OnShow", function(self) self:SetText(L.BAR_STYLE_NAMES[ns.BarStyle()]) end)
+    styleB:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Bar style")
+        GameTooltip:AddLine("Whole bar: each click casts one spell anywhere on the bar.", 1, 1, 1)
+        GameTooltip:AddLine("Ranks per third: the click picks the spell, the third picks the rank.", 1, 1, 1)
+        GameTooltip:AddLine("Spell per third: each third casts its own spell for each click.", 1, 1, 1)
+        GameTooltip:AddLine("Click to choose.", 0.7, 0.7, 0.7)
+        GameTooltip:Show()
+    end)
+    styleB:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    f.styleButton = styleB
     -- 0.8.1: bar tooltips in combat, off by default (beside the enchant level, no layout shift).
     local tipCb = checkbox(f, "Tooltips in combat", function() return fdb.combatTooltips end,
         function(v) fdb.combatTooltips = v and true or false end)
@@ -501,7 +645,7 @@ local function build()
     f.enchLvl = enchLvl
     local en = label(f, "|cff999999Missing enchants are flagged from this level with the best healer enchant for it. Slots with nothing worth enchanting yet (gloves before 60) are skipped.|r")
     en:SetPoint("TOPLEFT", el, "BOTTOMLEFT", 0, -6); en:SetWidth(420); en:SetJustifyH("LEFT")
-    local dr = label(f, "|cff999999Downranking zones: healing spells come in ranks, and a higher rank heals more but costs a lot more mana. With this ticked, each bar is split into three zones, left to right. Left third casts the lowest rank you know, middle third a middle rank, right third your highest rank. The mouse button still picks the spell. Ranks are worked out automatically from the spells you know, so there is nothing extra to set. Use the left zone for small top-ups to save mana. Spells with no ranks (buffs, dispels, resurrections) cast as normal in every zone. Off by default; with it off the bars work exactly as before. Changes apply out of combat.|r")
+    local dr = label(f, "|cff999999Bar style (button above): Whole bar casts one spell per click anywhere on the bar. Ranks per third splits each bar in three: the click picks the spell, left third casts a low rank to save mana, middle a middle rank, right your best. Spell per third gives each third its own spell for each click, set in the grid above. Changes apply out of combat.|r")
     dr:SetPoint("TOPLEFT", en, "BOTTOMLEFT", 0, -10); dr:SetWidth(420); dr:SetJustifyH("LEFT")
 
     -- Sequence editor

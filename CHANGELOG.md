@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.9.0] - 2026-12-05 (WoW: Forever 1.60.1)
+
+- Three bar styles, chosen per character:
+  - Whole bar: each mouse click casts one spell wherever you click on the bar
+  - Ranks per third: the click picks the spell, the third picks the rank (the old "Downranking zones")
+  - Spell per third: each third of a bar casts its own spell for each click, for example Renew on the left third, Levitate in the middle and Power Word: Shield on the right
+- A chooser with a small drawing of each style appears once per character on first login (your current style is highlighted, so closing it changes nothing). Open it again with the Bar style button in Options or `/sanc style`
+- In Spell per third, Options shows a grid: rows are mouse clicks, columns the three thirds. Click a box to pick a spell, right-click to clear it. An empty box casts that click's normal spell. Left and right click show first; tick "All clicks" for the rest. The thirds get a faint colour tint on the bars
+- The "Downranking zones" tick is replaced by the Bar style button in the same place
+
 ## [0.8.5] - 2026-12-05 (WoW: Forever 1.60.1)
 
 - Click-casting rows now say "Left click", "Shift + Right click", "Mouse button 4" and so on, under the heading "Mouse clicks on any bar", so they cannot be mistaken for the three parts of one bar. Tooltips use the same names

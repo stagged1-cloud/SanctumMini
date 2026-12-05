@@ -7,7 +7,7 @@ Healer party frames with click-casting, a GSE-style sequence button, a talent pl
 ## Features
 
 - **Own party frames** - player + party1-4 as secure unit buttons. Health, mana, dispellable debuffs and tracked buffs. Click-cast any mouse button / modifier combination. Nothing protected is touched in combat.
-- **Downranking zones (optional, off by default)** - tick it in Options and each bar splits into three zones, left to right: lowest useful rank, middle rank, highest rank. The mouse button still picks the spell; the zone picks the rank, chosen automatically from the ranks you know (ranks more than 16 levels below you are skipped). Lower ranks heal less but cost far less mana, so use the left zone for small top-ups. Spells without ranks cast as normal.
+- **Bar styles** - choose per character how a bar responds to clicks: *Whole bar* (one spell per click), *Ranks per third* (downranking: the click picks the spell, the left, middle and right third pick a low, middle or top rank; ranks more than 16 levels below you are skipped) or *Spell per third* (each third casts its own spell for each click, set in a grid in Options). A chooser with a drawing of each appears on first login; change it later with the Bar style button or `/sanc style`.
 - **Sequence button** - GSE-style stepping macro (KeyPress / steps / PostMacro). Steps advance in a secure snippet, so it works in combat. Priority mode for a single smart macro. Bind a key with `/sanc bind F` or use `/click SanctumSeqButton`.
 - **Cast log** - sequence presses and the casts, fails and errors within 2 seconds of them (`/sanc log`).
 - **Self-check** - checks what the game client supports after login and as you play; `/sanc check`.
@@ -34,6 +34,7 @@ Healer party frames with click-casting, a GSE-style sequence button, a talent pl
 | `/sanc check` | Self-check (`copy`, `run`) |
 | `/sanc insights` | Usage summary (`note <text>`, `size`, `off`, `on`, `reset`) |
 | `/sanc ranks id` / `name` | How the thirds cast lower ranks |
+| `/sanc style` | Choose the bar style (`bar`, `ranks`, `spells`) |
 | `/sanc bind <KEY>` / `unbind` | Bind the sequence button |
 | `/sanc seq` | Sequence status |
 | `/sanc log` | Sequence cast log |

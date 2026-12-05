@@ -2,9 +2,9 @@
 -- Namespace, saved variables, API compat shims, event bus, combat queue, slash commands.
 
 local ADDON, ns = ...
--- Read from the TOC so the login message can't drift; "0.8.5" if the API is missing.
+-- Read from the TOC so the login message can't drift; "0.9.0" if the API is missing.
 local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
-ns.version = "0.8.5"
+ns.version = "0.9.0"
 if getMeta then
     local ok, v = pcall(getMeta, ADDON, "Version")
     if ok and type(v) == "string" and v ~= "" then ns.version = v end
@@ -404,6 +404,8 @@ local function initDB()
     end
     SanctumCharDB.auraLog = nil   -- debug log saved by a 0.7.3 test build
     ns.MigrateChar(SanctumCharDB)
+    -- 0.9.0 bar style and the spell-per-third grid (repaired on every load).
+    SanctumCharDB.zones = ns.Logic.NormaliseZones(SanctumCharDB.zones, ns.Data.clickSlots)
     if type(SanctumCharDB.buffWatch) ~= "table" then SanctumCharDB.buffWatch = {} end
     if type(SanctumCharDB.buffWatch.list) ~= "table" then SanctumCharDB.buffWatch.list = {} end
     -- 0.7.0 alert panel. Locked by default so nothing appears until an entry is set to the panel.
@@ -571,6 +573,7 @@ ns.On("PLAYER_LOGIN", function()
     safe("Talents", ns.Talents and ns.Talents.Init)
     safe("Insights", ns.Insights and ns.Insights.Init)
     safe("Checks", ns.Checks and ns.Checks.Init)
+    safe("StyleChooser", ns.StyleChooser and ns.StyleChooser.Init)
     safe("Settings", ns.Options and ns.Options.RegisterSettings)
     ns.Print("v%s loaded - /sanc for options, /sanc help for commands.", ns.version)
 end)
@@ -621,6 +624,24 @@ ns.On("PLAYER_LEVEL_UP", function(_, newLevel)
     onRanksMayChange()
 end)
 ns.On("PLAYER_LEVEL_CHANGED", onRanksMayChange)
+
+-- Bar style for this character: "bar", "ranks" or "spells" (see Logic.BAR_STYLES).
+function ns.BarStyle()
+    return ns.Logic.EffectiveStyle(ns.cdb and ns.cdb.zones, ns.db and ns.db.frames.downrank)
+end
+
+-- Pick a style; the bars follow out of combat (queued in combat).
+function ns.SetBarStyle(mode)
+    if not ns.Logic.IsBarStyle(mode) then return false end
+    ns.cdb.zones.mode = mode
+    ns.cdb.styleChosen = true
+    if ns.Frames and ns.Frames.ready then
+        if InCombatLockdown() then ns.Print("bar style will change when combat ends") end
+        ns.Frames.ApplyZones()
+    end
+    if ns.Options and ns.Options.Refresh then ns.Options.Refresh() end
+    return true
+end
 
 -- Your level, trusting a just-announced level-up over a UnitLevel that may still lag.
 function ns.PlayerLevel()
@@ -705,6 +726,14 @@ SlashCmdList.SANCTUM = function(msg)
         ns.Talents.Command(rest)
     elseif cmd == "minimap" then
         ns.Minimap.Toggle()
+    elseif cmd == "style" then
+        local m = (rest or ""):lower()
+        if ns.Logic.IsBarStyle(m) then
+            ns.SetBarStyle(m)
+            ns.Print("bar style: %s", ns.Logic.BAR_STYLE_NAMES[m])
+        elseif ns.StyleChooser then
+            ns.StyleChooser.Show()
+        end
     elseif cmd == "test" then
         if (rest or ""):lower() == "fight" then ns.Frames.ToggleFight() else ns.Frames.ToggleTest() end
     elseif cmd == "goals" then
@@ -752,6 +781,7 @@ SlashCmdList.SANCTUM = function(msg)
         ns.Print("  /sanc alert - lock/unlock the alert panel   /sanc alert reset|test")
         ns.Print("  /sanc bind <KEY> - bind the sequence button (e.g. /sanc bind F)   /sanc unbind")
         ns.Print("  /sanc seq - sequence status   /sanc defaults - reset click bindings   /sanc reset - positions")
+        ns.Print("  /sanc style - choose how the bars work (bar | ranks | spells)")
         ns.Print("  /sanc test fight - rehearse with the fake party in a scripted fight")
         ns.Print("  /sanc check - self-check (copy|run)   /sanc probe - full API diagnostic")
         ns.Print("  /sanc insights - your usage summary (on|off|note <text>|size|reset)")

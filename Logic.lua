@@ -53,6 +53,51 @@ function L.ResolveBinding(value, isKnown)
     return "spell", nil, "unknown"
 end
 
+-- One cell of the spell-per-third grid. Like ResolveBinding, plus an exact rank typed by hand
+-- ("Heal(Rank 2)") when the spell itself is known.
+function L.ResolveCell(value, isKnown)
+    local v = L.Trim(value)
+    local name = v:match("^(.-)%s*%(Rank %d+%)$")
+    if name and isKnown(name) then return "spell", (v:gsub("%s+%(", "(")), "ok" end
+    return L.ResolveBinding(v, isKnown)
+end
+
+-- Bar styles (0.9.0), per character:
+--   "bar"    each click casts one spell, wherever you click on the bar
+--   "ranks"  each third casts a different rank of the click's spell (downranking)
+--   "spells" each third casts its own spell for each click
+L.BAR_STYLES = { "bar", "ranks", "spells" }
+L.BAR_STYLE_NAMES = { bar = "Whole bar", ranks = "Ranks per third", spells = "Spell per third" }
+
+function L.IsBarStyle(m) return m == "bar" or m == "ranks" or m == "spells" end
+
+-- Repair the per-character zones table: { mode = style or nil, spells = { [slotKey] = { low, mid, max } },
+-- showAll = bool }. mode stays nil until the player picks a style (the old account flag decides).
+function L.NormaliseZones(z, slots)
+    if type(z) ~= "table" then z = {} end
+    if not L.IsBarStyle(z.mode) then z.mode = nil end
+    if type(z.spells) ~= "table" then z.spells = {} end
+    local valid = {}
+    for _, s in ipairs(slots or {}) do valid[s.key] = true end
+    for key, row in pairs(z.spells) do
+        if not valid[key] or type(row) ~= "table" then
+            z.spells[key] = nil
+        else
+            for k, v in pairs(row) do
+                if (k ~= "low" and k ~= "mid" and k ~= "max") or type(v) ~= "string" or L.Trim(v) == "" then row[k] = nil end
+            end
+        end
+    end
+    z.showAll = z.showAll == true
+    return z
+end
+
+-- The style in force: the player's pick, else the old downrank tick (account-wide).
+function L.EffectiveStyle(zones, legacyDownrank)
+    if type(zones) == "table" and L.IsBarStyle(zones.mode) then return zones.mode end
+    return legacyDownrank == true and "ranks" or "bar"
+end
+
 -- Every attribute key a slot can own, so stale ones can be cleared.
 function L.SlotAttributeKeys(slot)
     return { slot.mod .. "type" .. slot.button, slot.mod .. "spell" .. slot.button }
@@ -187,11 +232,31 @@ end
 -- With rankData a ranked zone casts by spell id (works whether or not the spellbook lists
 -- ranks); spells without a rank table keep the "Name(Rank N)" form. opts.byName forces the
 -- name form for every spell (the fallback if a client will not cast lower ranks by id).
+-- opts.mode (0.9.0): "ranks" (default, above) or "spells": each third casts its own spell per
+-- click from opts.spells[slot.key][zone]; an empty or unknown cell keeps that click's bar spell.
 function L.BuildZoneAttributes(bindings, slots, isKnown, ranks, canDownrank, opts)
     local base, report = L.BuildClickAttributes(bindings, slots, isKnown)
     local zones = { low = {}, mid = {}, max = {} }
     for k, v in pairs(base) do zones.low[k] = v; zones.mid[k] = v; zones.max[k] = v end
     local info = {}
+    if opts and opts.mode == "spells" then
+        local cells = type(opts.spells) == "table" and opts.spells or {}
+        for _, slot in ipairs(slots) do
+            local row = cells[slot.key]
+            if type(row) == "table" then
+                for _, zone in ipairs(L.ZONES) do
+                    local kind, spell = L.ResolveCell(row[zone], isKnown)
+                    local tKey, sKey = slot.mod .. "type" .. slot.button, slot.mod .. "spell" .. slot.button
+                    local z = zones[zone]
+                    if kind == "spell" and spell then z[tKey] = "spell"; z[sKey] = spell
+                    elseif kind == "target" then z[tKey] = "target"; z[sKey] = nil
+                    elseif kind == "menu" then z[tKey] = "togglemenu"; z[sKey] = nil end
+                    -- "none" or an unknown spell: the zone keeps the bar's own binding
+                end
+            end
+        end
+        return zones, info, report
+    end
     if type(ranks) ~= "table" or type(canDownrank) ~= "table" then return zones, info, report end
     for _, r in ipairs(report) do
         local slot, spell = r.slot, r.spell

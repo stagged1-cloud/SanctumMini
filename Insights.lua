@@ -37,7 +37,7 @@ end
 function I.ConfigSnapshot()
     local f = ns.db.frames or {}
     local cfg = {
-        downrank = f.downrank and true or false, barW = f.width, barH = f.height, scale = f.scale,
+        style = ns.BarStyle(), downrank = f.downrank and true or false, barW = f.width, barH = f.height, scale = f.scale,
         selfFirst = f.showSelfFirst and true or false, goals = ns.db.goals and ns.db.goals.shown and true or false,
         build = ns.cdb.talentBuild or "-", seqKey = ns.cdb.seqKey or "-",
     }

@@ -2388,7 +2388,7 @@ T("Core: version read from mocked GetAddOnMetadata", function()
     end)
     eq(n.version, "5.5.5")
 end)
-local FALLBACK = "0.8.5"   -- single constant: must match the fallback in Core.lua
+local FALLBACK = "0.9.0"   -- single constant: must match the fallback in Core.lua
 T("Core: version falls back to " .. FALLBACK .. " (no API, error, empty, wrong type)", function()
     local _, n = freshCore()
     eq(n.version, FALLBACK, "API missing")
@@ -2712,6 +2712,7 @@ local function drSetup(book)
     env.GetSpellBookItemName = function(i) if book[i] then return book[i][1], book[i][2] end end
     sns.cdb.bindings = sns.Copy(D.classKits.PRIEST)
     sns.db.frames.downrank = false
+    sns.cdb.zones.mode = nil   -- 0.9.0: no per-character pick, so the old tick decides
     fire("SPELLS_CHANGED")
 end
 local drBook = { { "Lesser Heal", "Rank 1" }, { "Lesser Heal", "Rank 2" }, { "Lesser Heal", "Rank 3" }, { "Heal", "Rank 1" }, { "Renew", "Rank 1" } }
@@ -2736,16 +2737,19 @@ T("Downrank default is false for new and pre-existing saves", function()
     fireIn(n3, "ADDON_LOADED", "Sanctum")
     eq(e3.SanctumDB.frames.downrank, false, "corrupt value falls back to off")
 end)
--- DR17: turning it on (via the Options tick) configures zones from the spellbook ranks; bar stays as is
+-- DR17: turning it on (0.9.0: Ranks per third, from the style chooser) configures zones from the
+-- spellbook ranks; bar stays as is
 T("Downrank ON: zones get ranked spells from learned ranks", function()
     drSetup(drBook)
     eq(table.concat(sns.ranks["Lesser Heal"], ","), "1,2,3")
     local b = sns.Frames.buttons[1]
     eq(b:GetAttribute("spell1"), "Heal", "bar unchanged while option off")
     env.SlashCmdList.SANCTUM("")
-    local cb = sns.Options.frame.checks[9].cb
-    cb:SetChecked(true); cb:GetScript("OnClick")(cb)
-    eq(env.SanctumDB.frames.downrank, true)
+    sns.Options.frame.styleButton._scripts.OnClick(sns.Options.frame.styleButton)
+    local card = sns.StyleChooser.frame.cards[2]
+    eq(card.mode, "ranks")
+    card.button._scripts.OnClick(card.button)
+    eq(sns.cdb.zones.mode, "ranks")
     for _, z in ipairs(b.zones) do eq(z:IsShown(), true) end
     -- 0.8.0: spells with a rank table cast by spell id (Heal rank 1 = 2054, Renew rank 1 = 139)
     eq(b.zones[1]:GetAttribute("spell1"), 2054)

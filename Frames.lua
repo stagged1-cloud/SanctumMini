@@ -139,6 +139,13 @@ local function createZones(b, i)
         local hl = z:CreateTexture(nil, "HIGHLIGHT")
         hl:SetAllPoints()
         hl:SetColorTexture(1, 1, 1, 0.12)
+        -- Spell-per-third style: a faint tint per third so the boundaries are visible.
+        local tint = z:CreateTexture(nil, "ARTWORK")
+        tint:SetAllPoints()
+        local c = ({ { 0.35, 0.6, 1 }, { 0.4, 1, 0.5 }, { 1, 0.8, 0.3 } })[n]
+        tint:SetColorTexture(c[1], c[2], c[3], 0.10)
+        tint:Hide()
+        z.tint = tint
         z:SetScript("OnEnter", zoneTooltip)
         z:SetScript("OnLeave", function() GameTooltip:Hide() end)
         z:Hide()
@@ -413,13 +420,15 @@ end
 -- rank chosen automatically from the ranks you know. Protected, so out of combat only.
 function F.ApplyZones()
     if InCombatLockdown() then return ns.RunOOC("zones", F.ApplyZones) end
-    local on = ns.db.frames.downrank == true
+    local style = ns.BarStyle()
+    local on = style ~= "bar"
     local zattrs, info
     if on then
         zattrs, info = L.BuildZoneAttributes(ns.cdb.bindings, D.clickSlots, ns.IsKnown, ns.ranks, D.downrankable, {
             level = ns.PlayerLevel(), rankData = D.spellRanks,
             window = D.spellRankLevelPenalty and D.spellRankLevelPenalty.window,
             byName = ns.db.frames.rankCast == "name",
+            mode = style, spells = ns.cdb.zones and ns.cdb.zones.spells,
         })
     end
     for _, b in ipairs(F.buttons) do
@@ -433,11 +442,13 @@ function F.ApplyZones()
                     for k, v in pairs(zattrs[z.zone]) do z:SetAttribute(k, v) end
                 end
                 z:SetShown(on)
+                if z.tint then z.tint:SetShown(style == "spells") end
             end
             for _, t in ipairs(b.zoneLines) do t:SetShown(on) end
         end
     end
     F.zoneInfo = info
+    F.style = style
 end
 
 -- Bars and their thirds follow the click edge (the thirds used to be missed, so they
