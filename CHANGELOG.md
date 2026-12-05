@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.9.5] - 2026-12-05 (WoW: Forever 1.60.1)
+
+- Spell per third: when you learn a new rank of a spell that a third is fixed to an older rank of, a small window says so ("Flash Heal (Rank 4) learnt - Left click, left third still casts Rank 3") with Use Rank 4 and Keep Rank 3 buttons. Several ranks learnt together share one window. It never appears in combat; it waits until combat ends. Thirds set to "top rank" upgrade by themselves and are not listed
+
 ## [0.9.4] - 2026-12-05 (WoW: Forever 1.60.1)
 
 - Spell per third: the spell picker lists every rank you know, for example Heal (top rank), Heal (Rank 1) to Heal (Rank 4), so each third can cast an exact rank. "Top rank" always casts your best rank and upgrades when you train. Ranks more than 16 levels below you are greyed and marked weak. A chosen rank casts by spell id; if you no longer know it, that third casts the click's normal spell

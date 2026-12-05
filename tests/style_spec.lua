@@ -194,3 +194,57 @@ T("Grid picker: opens beside the grid, ranks listed, no fallback hint", function
     sns.cdb.zones.spells = {}
     env.SlashCmdList.SANCTUM("style bar")
 end)
+
+---------------------------------------------------------------------------
+-- 0.9.5: new rank learnt while a third is fixed to an older one
+---------------------------------------------------------------------------
+T("PinnedUpgrades: only fixed lower ranks of a spell that gained a new top rank", function()
+    local spells = { ["1"] = { low = "Flash Heal(Rank 3)", mid = "Renew(Rank 5)", max = "Flash Heal" },
+                     ["2"] = { low = "Flash Heal(Rank 2)" } }
+    local before = { ["Flash Heal"] = { 1, 2, 3 }, Renew = { 1, 2, 3, 4, 5 } }
+    local after = { ["Flash Heal"] = { 1, 2, 3, 4 }, Renew = { 1, 2, 3, 4, 5 } }
+    local ups = L.PinnedUpgrades(spells, before, after)
+    eq(#ups, 1); eq(ups[1].name, "Flash Heal"); eq(ups[1].newRank, 4)
+    eq(#ups[1].cells, 2, "both fixed Flash Heal thirds; top-rank entry and Renew untouched")
+    eq(ups[1].cells[1].key, "1"); eq(ups[1].cells[1].rank, 3)
+    eq(#L.PinnedUpgrades(spells, after, after), 0, "nothing new: nothing offered")
+end)
+
+T("Rank notice: shown after a new rank, Use moves the thirds up, Keep leaves them", function()
+    env.InCombatLockdown = function() return false end
+    sns.SetBarStyle("spells")
+    sns.cdb.zones.spells = { ["1"] = { low = "Flash Heal(Rank 3)" } }
+    local RN = sns.RankNotice
+    RN.Offer({ { name = "Flash Heal", newRank = 4, cells = { { key = "1", zone = "low", rank = 3 } } } })
+    eq(RN.frame:IsShown(), true)
+    eq(RN.frame.use:GetText(), "Use Rank 4"); eq(RN.frame.keep:GetText(), "Keep Rank 3")
+    assert(RN.frame.body:GetText():find("Left click, left third still casts Rank 3", 1, true), RN.frame.body:GetText())
+    RN.frame.use._scripts.OnClick(RN.frame.use)
+    eq(sns.cdb.zones.spells["1"].low, "Flash Heal(Rank 4)"); eq(RN.frame:IsShown(), false)
+    sns.cdb.zones.spells = { ["1"] = { low = "Flash Heal(Rank 3)" } }
+    RN.Offer({ { name = "Flash Heal", newRank = 4, cells = { { key = "1", zone = "low", rank = 3 } } } })
+    RN.frame.keep._scripts.OnClick(RN.frame.keep)
+    eq(sns.cdb.zones.spells["1"].low, "Flash Heal(Rank 3)", "kept")
+end)
+
+T("Rank notice: waits for combat to end; learning in the spellbook triggers it", function()
+    local RN = sns.RankNotice
+    if RN.frame then RN.frame:Hide() end
+    sns.SetBarStyle("spells")
+    sns.cdb.zones.spells = { ["1"] = { low = "Heal(Rank 1)" } }
+    env.GetSpellTabInfo = function() return "General", nil, 0, 2 end
+    env.GetSpellBookItemName = function(i) return ({ { "Heal", "Rank 1" }, { "Heal", "Rank 2" } })[i][1], ({ "Rank 1", "Rank 2" })[i] end
+    sns.RebuildFromSpells(true)
+    env.GetSpellTabInfo = function() return "General", nil, 0, 3 end
+    env.GetSpellBookItemName = function(i) return "Heal", ({ "Rank 1", "Rank 2", "Rank 3" })[i] end
+    env.InCombatLockdown = function() return true end
+    sns.RebuildFromSpells(true)
+    assert(not (RN.frame and RN.frame:IsShown()), "not in combat")
+    env.InCombatLockdown = function() return false end
+    ctx.fire("PLAYER_REGEN_ENABLED")
+    eq(RN.frame:IsShown(), true)
+    assert(RN.frame.body:GetText():find("Heal (Rank 3) learnt", 1, true), RN.frame.body:GetText())
+    RN.Dismiss()
+    sns.cdb.zones.spells = {}
+    sns.SetBarStyle("bar")
+end)

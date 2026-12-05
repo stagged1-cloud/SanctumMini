@@ -89,6 +89,47 @@ function L.PickerRankItems(spellList, ranks, level, levelsFor, window, skip)
     return out
 end
 
+-- New top ranks of spells that grid cells have fixed to a lower rank (0.9.5).
+-- spells: zones.spells; before/after: ranks tables { [name] = { 1, 2, ... } }.
+-- Returns { { name, newRank, cells = { { key, zone, rank } } } }, sorted by name.
+function L.PinnedUpgrades(spells, before, after)
+    local out = {}
+    if type(spells) ~= "table" or type(before) ~= "table" or type(after) ~= "table" then return out end
+    local function top(list)
+        local m
+        for _, v in ipairs(type(list) == "table" and list or {}) do if not m or v > m then m = v end end
+        return m
+    end
+    local byName = {}
+    for key, row in pairs(spells) do
+        if type(row) == "table" then
+            for _, zone in ipairs(L.ZONES) do
+                local v = row[zone]
+                local name, r
+                if type(v) == "string" then name, r = v:match("^(.-)%s*%(Rank (%d+)%)$") end
+                r = tonumber(r)
+                if name and r then
+                    local newTop, oldTop = top(after[name]), top(before[name])
+                    if newTop and oldTop and newTop > oldTop and r < newTop then
+                        local e = byName[name]
+                        if not e then e = { name = name, newRank = newTop, cells = {} }; byName[name] = e end
+                        e.cells[#e.cells + 1] = { key = key, zone = zone, rank = r }
+                    end
+                end
+            end
+        end
+    end
+    for _, e in pairs(byName) do
+        table.sort(e.cells, function(a, b)
+            if a.key ~= b.key then return a.key < b.key end
+            return a.zone < b.zone
+        end)
+        out[#out + 1] = e
+    end
+    table.sort(out, function(a, b) return a.name < b.name end)
+    return out
+end
+
 -- Short text for a grid box: "Heal(Rank 2)" -> "Heal R2".
 function L.ShortCell(v)
     if type(v) ~= "string" then return v end

@@ -2,9 +2,9 @@
 -- Namespace, saved variables, API compat shims, event bus, combat queue, slash commands.
 
 local ADDON, ns = ...
--- Read from the TOC so the login message can't drift; "0.9.4" if the API is missing.
+-- Read from the TOC so the login message can't drift; "0.9.5" if the API is missing.
 local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
-ns.version = "0.9.4"
+ns.version = "0.9.5"
 if getMeta then
     local ok, v = pcall(getMeta, ADDON, "Version")
     if ok and type(v) == "string" and v ~= "" then ns.version = v end
@@ -570,6 +570,7 @@ end)
 
 ns.On("PLAYER_LOGIN", function()
     C.ScanSpellbook()
+    ns.ranksScanned = true
     -- Each module starts in isolation: one failure is reported, the rest still load.
     ns.initErrors = {}
     local function safe(name, fn)
@@ -609,8 +610,25 @@ end
 
 ns.spellRebuilds = 0
 local lastHash
+local function copyRanks(r)
+    local out = {}
+    for name, list in pairs(r or {}) do
+        local c = {}
+        for i, v in ipairs(list) do c[i] = v end
+        out[name] = c
+    end
+    return out
+end
+
 local function rebuildFromSpells(force)
+    -- 0.9.5: ranks before the scan, to spot a new rank of a spell a third has fixed.
+    local before = ns.ranksScanned and copyRanks(ns.ranks) or nil
     C.ScanSpellbook()
+    ns.ranksScanned = true
+    if before and ns.RankNotice and ns.cdb and ns.cdb.zones and ns.BarStyle() == "spells" then
+        local ups = ns.Logic.PinnedUpgrades(ns.cdb.zones.spells, before, ns.ranks)
+        if #ups > 0 then ns.RankNotice.Offer(ups) end
+    end
     local h = C.KnownHash() .. "@" .. tostring(UnitLevel and UnitLevel("player"))
     if not force and h == lastHash then return end
     lastHash = h
