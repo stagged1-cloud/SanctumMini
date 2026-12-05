@@ -555,6 +555,7 @@ local function build()
     topLine:SetPoint("TOPLEFT", 1, -27); topLine:SetPoint("TOPRIGHT", -1, -27); topLine:SetColorTexture(0.30, 0.32, 0.38, 1)
     local title = label(f, ("Sanctum %s"):format(ns.version), "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", 10, -5)
+    f.titleText = title
     local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", 2, 2)
 
@@ -851,6 +852,11 @@ local function build()
     end)
     fightB:SetScript("OnLeave", function() GameTooltip:Hide() end)
     f.fightButton = fightB
+    -- 0.9.6: What's new, in the title bar beside the version.
+    local newB = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    newB:SetSize(96, 18); newB:SetPoint("LEFT", f.titleText, "RIGHT", 12, 0); newB:SetText("What's new")
+    newB:SetScript("OnClick", function() ns.WhatsNew.Show(true) end)
+    f.newButton = newB
 
     f:SetScript("OnShow", O.Refresh)
     f:SetScript("OnHide", function()

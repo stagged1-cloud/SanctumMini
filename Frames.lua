@@ -399,6 +399,11 @@ end
 ---------------------------------------------------------------------------
 -- Click-casting
 ---------------------------------------------------------------------------
+-- A bar that really casts: always the player bar; party bars unless test mode shows fakes.
+function F.IsLive(b)
+    return not (F.test and b.unit ~= "player")
+end
+
 function F.ApplyBindings()
     if InCombatLockdown() then return ns.RunOOC("bindings", F.ApplyBindings) end
     local attrs, report = L.BuildClickAttributes(ns.cdb.bindings, D.clickSlots, ns.IsKnown)
@@ -406,7 +411,10 @@ function F.ApplyBindings()
         for _, slot in ipairs(D.clickSlots) do
             for _, k in ipairs(L.SlotAttributeKeys(slot)) do b:SetAttribute(k, nil) end
         end
-        for k, v in pairs(attrs) do b:SetAttribute(k, v) end
+        -- Test mode: fake bars cast nothing (there is nobody real to cast on).
+        if F.IsLive(b) then
+            for k, v in pairs(attrs) do b:SetAttribute(k, v) end
+        end
     end
     F.report = report
     F.rangeSpell = attrs["spell1"]
@@ -438,7 +446,7 @@ function F.ApplyZones()
                     for _, k in ipairs(L.SlotAttributeKeys(slot)) do z:SetAttribute(k, nil) end
                 end
                 z:SetAttribute("type1", nil)
-                if on then
+                if on and F.IsLive(b) then
                     for k, v in pairs(zattrs[z.zone]) do z:SetAttribute(k, v) end
                 end
                 z:SetShown(on)
@@ -710,6 +718,7 @@ function F.ToggleTest()
             end
         end
     end
+    F.ApplyBindings()   -- fake bars lose their click settings, real ones get them back
     F.UpdateAll()
     ns.Print("test mode %s", F.test and "on" or "off")
 end
@@ -733,7 +742,9 @@ function F.FightStep(fakes, n, rand)
             f.hp = math.min(1, f.hp + 0.015)
             f.mana = math.max(0, (f.mana or 1) - 0.004)
             if f.hp <= 0 then f.hp = 0; f.dead = true; f.diedAt = n end
-            if rand() < 0.04 then f.debuff = f.debuff and nil or DEBUFFS[math.random(#DEBUFFS)] end
+            if rand() < 0.04 then
+                if f.debuff then f.debuff = nil else f.debuff = DEBUFFS[math.random(#DEBUFFS)] end
+            end
         elseif f.diedAt and n - f.diedAt >= 20 then
             f.dead, f.diedAt, f.hp = false, nil, 0.4   -- battle res
         end
@@ -815,6 +826,13 @@ function F.ShowWouldCast(btn, button)
     local bar = btn.bar or btn
     local f = bar.fake
     if not f or UnitExists(bar.unit) or not ns.Insights then return end
+    -- Fake bars have no click settings: read what the same spot on your own bar would cast.
+    local mirror = F.byUnit.player
+    if btn.zone and btn.bar and mirror and mirror.zones then
+        for n, z in ipairs(btn.bar.zones) do if z == btn then btn = mirror.zones[n] end end
+    elseif mirror then
+        btn = mirror
+    end
     local slotKey, value, id = ns.Insights.ResolveClick(btn, button)
     local mod, num = slotKey:match("^(.-)(%d)$")
     local raw = id or (mod and btn:GetAttribute((mod or "") .. "spell" .. num))

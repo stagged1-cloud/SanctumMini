@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.6] - 2026-12-05 (WoW: Forever 1.60.1)
+
+- New "What's new" window: after an update it lists the highlights since the version you last used, once per character. Characters new to Sanctum Mini get a short welcome instead, followed by the bar style chooser. Show it again with the What's new button in the Options title bar or `/sanc new`
+- Test mode: the fake party bars no longer try to cast when clicked; Test fight reads what your own bar would cast instead. Rehearsal clicks no longer upset the self-check
+- The chooser, What's new and new-rank windows always open on top of Options, and closing What's new with Escape counts as closing it
+- Test fight debuffs now come and go instead of only changing type
+
 ## [0.9.5] - 2026-12-05 (WoW: Forever 1.60.1)
 
 - Spell per third: when you learn a new rank of a spell that a third is fixed to an older rank of, a small window says so ("Flash Heal (Rank 4) learnt - Left click, left third still casts Rank 3") with Use Rank 4 and Keep Rank 3 buttons. Several ranks learnt together share one window. It never appears in combat; it waits until combat ends. Thirds set to "top rank" upgrade by themselves and are not listed

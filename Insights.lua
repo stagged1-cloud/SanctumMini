@@ -130,8 +130,10 @@ function I.OnClick(btn, button)
     local ok, err = pcall(function()
         local slotKey, value, id = I.ResolveClick(btn, button)
         local zone = btn.zone or "bar"
-        local key = L.InsClickKey(unitKind(btn), zone, slotKey, value)
+        local kind = unitKind(btn)
+        local key = L.InsClickKey(kind, zone, slotKey, value)
         I.Count("clk", key)
+        if kind == "test" then pending = nil; return end   -- rehearsal: no cast will follow
         local base = L.InsBaseSpell(value)
         -- A ranked click (by id) that never reached UNIT_SPELLCAST_SENT: if that keeps
         -- happening, this client will not cast lower ranks that way (self-check says so).

@@ -64,7 +64,7 @@ end
 function SC.Build()
     local f = CreateFrame("Frame", "SanctumStyleChooser", UIParent, "BackdropTemplate")
     f:SetSize(660, 236); f:SetPoint("CENTER", 0, 80)
-    f:SetFrameStrata("DIALOG"); f:SetClampedToScreen(true)
+    f:SetFrameStrata("DIALOG"); f:SetToplevel(true); f:SetClampedToScreen(true)
     f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing)
     tinsert(UISpecialFrames, "SanctumStyleChooser")
@@ -136,8 +136,10 @@ end
 
 function SC.Show()
     local f = SC.frame or SC.Build()
+    ns.cdb.styleChosen = true   -- seen once is enough; closing keeps the current style
     SC.Refresh()
     f:Show()
+    f:Raise()
 end
 
 function SC.Pick(mode)
@@ -154,6 +156,13 @@ end
 -- First run: once per character, after login settles, out of combat. Closing without a pick
 -- keeps the current style and counts as chosen.
 function SC.Init()
+    if ns.cdb.styleChosen then return end
+    -- The What's new window goes first and opens this one when it is closed.
+    if ns.WhatsNew and ns.WhatsNew.pendingFirstRun then return end
+    SC.FirstRun()
+end
+
+function SC.FirstRun()
     if ns.cdb.styleChosen then return end
     local function show()
         ns.RunOOC("stylechooser", function()

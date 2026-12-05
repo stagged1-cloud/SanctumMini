@@ -8,6 +8,9 @@ Healer party frames with click-casting, a GSE-style sequence button, a talent pl
 
 - **Own party frames** - player + party1-4 as secure unit buttons. Health, mana, dispellable debuffs and tracked buffs. Click-cast any mouse button / modifier combination. Nothing protected is touched in combat.
 - **Bar styles** - choose per character how a bar responds to clicks: *Whole bar* (one spell per click), *Ranks per third* (downranking: the click picks the spell, the left, middle and right third pick a low, middle or top rank; ranks more than 16 levels below you are skipped) or *Spell per third* (each third casts its own spell for each click, set in a grid in Options). A chooser with a drawing of each appears on first login; change it later with the Bar style button or `/sanc style`.
+- **Test fight** - a button in Options puts a fake party through a scripted fight (damage, debuffs, aggro, a death) so you can rehearse your clicks; Sanctum behaves as in combat. `/sanc test fight`.
+- **Quiet tooltips** - no bar tooltips in combat by default; out of combat one short line per third, hold Shift for every binding.
+- **What's new** - after an update a short window lists what changed since you last played; `/sanc new` shows it again.
 - **Sequence button** - GSE-style stepping macro (KeyPress / steps / PostMacro). Steps advance in a secure snippet, so it works in combat. Priority mode for a single smart macro. Bind a key with `/sanc bind F` or use `/click SanctumSeqButton`.
 - **Cast log** - sequence presses and the casts, fails and errors within 2 seconds of them (`/sanc log`).
 - **Self-check** - checks what the game client supports after login and as you play; `/sanc check`.
@@ -26,7 +29,7 @@ Healer party frames with click-casting, a GSE-style sequence button, a talent pl
 |---|---|
 | `/sanc` | Options window |
 | `/sanc lock` / `unlock` | Lock or move the frames |
-| `/sanc test` | Test mode (fake party) |
+| `/sanc test` | Test mode (fake party); `/sanc test fight` for a rehearsal fight |
 | `/sanc goals` | Goals checklist |
 | `/sanc buffs` | Buff watch dropdown |
 | `/sanc alert` | Lock or unlock the alert panel (`reset`, `test`) |
@@ -35,6 +38,7 @@ Healer party frames with click-casting, a GSE-style sequence button, a talent pl
 | `/sanc insights` | Usage summary (`note <text>`, `size`, `off`, `on`, `reset`) |
 | `/sanc ranks id` / `name` | How the thirds cast lower ranks |
 | `/sanc style` | Choose the bar style (`bar`, `ranks`, `spells`) |
+| `/sanc new` | What's new in this version |
 | `/sanc bind <KEY>` / `unbind` | Bind the sequence button |
 | `/sanc seq` | Sequence status |
 | `/sanc log` | Sequence cast log |

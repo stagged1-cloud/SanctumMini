@@ -130,6 +130,34 @@ function L.PinnedUpgrades(spells, before, after)
     return out
 end
 
+-- "0.9.10" > "0.9.6": compare dotted versions numerically. Returns -1, 0 or 1.
+function L.CompareVersions(a, b)
+    local function parts(v)
+        local t = {}
+        for n in tostring(v or ""):gmatch("%d+") do t[#t + 1] = tonumber(n) end
+        return t
+    end
+    local pa, pb = parts(a), parts(b)
+    for i = 1, math.max(#pa, #pb) do
+        local x, y = pa[i] or 0, pb[i] or 0
+        if x ~= y then return x < y and -1 or 1 end
+    end
+    return 0
+end
+
+-- What's new (0.9.6): entries newer than `seen` and not newer than `current`, newest first.
+-- list = { { v = "0.9.0", lines = { ... } }, ... }
+function L.WhatsNewSince(list, seen, current)
+    local out = {}
+    for _, e in ipairs(list or {}) do
+        if (seen == nil or L.CompareVersions(e.v, seen) > 0) and (current == nil or L.CompareVersions(e.v, current) <= 0) then
+            out[#out + 1] = e
+        end
+    end
+    table.sort(out, function(a, b) return L.CompareVersions(a.v, b.v) > 0 end)
+    return out
+end
+
 -- Short text for a grid box: "Heal(Rank 2)" -> "Heal R2".
 function L.ShortCell(v)
     if type(v) ~= "string" then return v end

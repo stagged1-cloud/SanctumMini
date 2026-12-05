@@ -40,7 +40,10 @@ T("Test fight: a click on a fake bar says what the third would cast", function()
     local bar = F.buttons[2]
     local z = bar.zones[1]
     z.zone = "low"
-    z:SetAttribute("type1", "spell"); z:SetAttribute("spell1", 2055)
+    -- 0.9.6: fake bars cast nothing; the text comes from the same third of your own bar
+    local pz = F.byUnit.player.zones[1]
+    pz:SetAttribute("type1", "spell"); pz:SetAttribute("spell1", 2055)
+    eq(z:GetAttribute("type1"), nil, "fake bar has no click settings")
     env._shift = false
     env.SanctumDB.frames.fightCastText = true
     local oldUE = env.UnitExists
@@ -91,7 +94,8 @@ T("Test fight: the right third names its top rank", function()
     local bar = F.buttons[2]
     local z = bar.zones[3]
     z.zone = "max"
-    z:SetAttribute("type2", "spell"); z:SetAttribute("spell2", "Power Word: Shield")
+    local pz = F.byUnit.player.zones[3]
+    pz:SetAttribute("type2", "spell"); pz:SetAttribute("spell2", "Power Word: Shield")
     local oldRanks, oldUE = sns.ranks, env.UnitExists
     sns.ranks = { ["Power Word: Shield"] = { 1, 2, 3, 4, 5 } }
     env.UnitExists = function(u) return u == "player" end

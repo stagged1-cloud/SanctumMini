@@ -2,9 +2,9 @@
 -- Namespace, saved variables, API compat shims, event bus, combat queue, slash commands.
 
 local ADDON, ns = ...
--- Read from the TOC so the login message can't drift; "0.9.5" if the API is missing.
+-- Read from the TOC so the login message can't drift; "0.9.6" if the API is missing.
 local getMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
-ns.version = "0.9.5"
+ns.version = "0.9.6"
 if getMeta then
     local ok, v = pcall(getMeta, ADDON, "Version")
     if ok and type(v) == "string" and v ~= "" then ns.version = v end
@@ -412,6 +412,8 @@ local function initDB()
         migrations[i](SanctumDB)
         SanctumDB.dbVersion = i
     end
+    -- A character with no save yet is new to the addon (the What's new window welcomes it).
+    ns.freshChar = type(SanctumCharDB) ~= "table"
     if type(SanctumCharDB) ~= "table" then SanctumCharDB = {} end
     local _, class = UnitClass("player")
     ns.class = class
@@ -591,6 +593,7 @@ ns.On("PLAYER_LOGIN", function()
     safe("Talents", ns.Talents and ns.Talents.Init)
     safe("Insights", ns.Insights and ns.Insights.Init)
     safe("Checks", ns.Checks and ns.Checks.Init)
+    safe("WhatsNew", ns.WhatsNew and ns.WhatsNew.Init)
     safe("StyleChooser", ns.StyleChooser and ns.StyleChooser.Init)
     safe("Settings", ns.Options and ns.Options.RegisterSettings)
     ns.Print("v%s loaded - /sanc for options, /sanc help for commands.", ns.version)
@@ -761,6 +764,8 @@ SlashCmdList.SANCTUM = function(msg)
         ns.Talents.Command(rest)
     elseif cmd == "minimap" then
         ns.Minimap.Toggle()
+    elseif cmd == "new" or cmd == "whatsnew" then
+        ns.WhatsNew.Show(true)
     elseif cmd == "style" then
         local m = (rest or ""):lower()
         if ns.Logic.IsBarStyle(m) then
@@ -816,6 +821,7 @@ SlashCmdList.SANCTUM = function(msg)
         ns.Print("  /sanc alert - lock/unlock the alert panel   /sanc alert reset|test")
         ns.Print("  /sanc bind <KEY> - bind the sequence button (e.g. /sanc bind F)   /sanc unbind")
         ns.Print("  /sanc seq - sequence status   /sanc defaults - reset click bindings   /sanc reset - positions")
+        ns.Print("  /sanc new - what is new in this version")
         ns.Print("  /sanc style - choose how the bars work (bar | ranks | spells)")
         ns.Print("  /sanc test fight - rehearse with the fake party in a scripted fight")
         ns.Print("  /sanc check - self-check (copy|run)   /sanc probe - full API diagnostic")

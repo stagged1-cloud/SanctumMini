@@ -48,7 +48,7 @@ end
 function RN.Build()
     local f = CreateFrame("Frame", "SanctumRankNotice", UIParent, "BackdropTemplate")
     f:SetSize(380, 120); f:SetPoint("TOP", 0, -140)
-    f:SetFrameStrata("DIALOG"); f:SetClampedToScreen(true)
+    f:SetFrameStrata("DIALOG"); f:SetToplevel(true); f:SetClampedToScreen(true)
     f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing)
     local edge = f:CreateTexture(nil, "BACKGROUND", nil, -1); edge:SetPoint("TOPLEFT", -1, 1); edge:SetPoint("BOTTOMRIGHT", 1, -1)
@@ -87,6 +87,7 @@ function RN.Show()
         f.keep:SetText("Keep as they are")
     end
     f:Show()
+    f:Raise()
 end
 
 -- Move every listed third up to the new rank.
