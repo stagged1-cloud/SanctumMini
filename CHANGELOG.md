@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.7] - 2026-12-06 (WoW: Forever 1.60.1)
+
+- Fixed: a buff watch alert kept coming back when a stronger buff covered yours and the game refused the cast with "A more powerful spell is already active" (for example a First Aid Kit stamina buff over Power Word: Fortitude). The cover used to end when any buff on you dropped off, such as your own shield or a heal over time. It now ignores your own spells and buffs of 3 minutes or less, so it ends when a long buff from elsewhere goes, or after an hour as before
+- A covered buff stays covered through a reload or relog
+- The cover recognises a cast on yourself when the game gives your full name, family name included, as the target
+- Fixed: the training checklist only refreshed at the trainer when its "already known" filter was ticked. Opening your class trainer is now enough. If the list cannot be read, Sanctum Mini says so in chat and in the self-check
+
 ## [0.9.6] - 2026-12-05 (WoW: Forever 1.60.1)
 
 - New "What's new" window: after an update it lists the highlights since the version you last used, once per character. Characters new to Sanctum Mini get a short welcome instead, followed by the bar style chooser. Show it again with the What's new button in the Options title bar or `/sanc new`

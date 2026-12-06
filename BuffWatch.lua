@@ -259,6 +259,8 @@ function BW.Update()
     -- Buffs that bounced off a stronger one count as up while that still holds.
     local covered
     for key, b in pairs(BW.bounced) do
+        -- A bounce taken during a blocked read gets its reference buffs from the first clean one.
+        if auras and not b.names then b.names = L.BounceRefs(nameSet(auras), ns.known, db().durations) end
         if L.BounceHolds(b, auras, now) then
             covered = covered or {}
             covered[key] = true
@@ -943,6 +945,8 @@ end
 -- Bounced casts (0.7.3): "A more powerful spell is already active" on a tracked
 -- buff you cast on yourself means a stronger buff covers it (another priest's
 -- higher rank, a scroll...). That entry shows as up until the stronger buff goes.
+-- Which buff is the stronger one is not known, so the cover ends when any buff that
+-- could be it goes (L.BounceRefs), or after an hour.
 ---------------------------------------------------------------------------
 local BOUNCE_WINDOW = 1   -- seconds between the error and the failed cast
 
@@ -974,6 +978,37 @@ local function targetIsOther()
     return true
 end
 
+-- Your name in the form the cast target used. Forever shows a family name too ("Haruspex Mrs")
+-- and the SENT target may carry it while UnitName does not, so every form of your own name
+-- counts as you. Returns target when it is you, else your plain name (nil when secret).
+local function myNameAs(target)
+    local me = UnitName and UnitName("player")
+    if issecret(me) then me = nil end
+    if type(target) ~= "string" or target == "" or target == me then return me end
+    local names = {}
+    local function add(n)
+        if not issecret(n) and type(n) == "string" and n ~= "" then names[n] = true end
+    end
+    if GetUnitName then
+        local ok, n = pcall(GetUnitName, "player", true)
+        if ok then add(n) end
+        ok, n = pcall(GetUnitName, "player", false)
+        if ok then add(n) end
+    end
+    if UnitFullName then
+        local ok, a, b = pcall(UnitFullName, "player")
+        if ok and not issecret(a) and not issecret(b) and type(a) == "string" and type(b) == "string" then
+            add(a .. " " .. b); add(a .. "-" .. b)
+        end
+    end
+    if names[target] then return target end
+    if UnitIsUnit then
+        local ok, same = pcall(function() return UnitIsUnit(target, "player") == true end)
+        if ok and same then return target end
+    end
+    return me
+end
+
 -- 0.7.3: Forever blocks every aura read in combat, but your own casts are still seen. A tracked
 -- buff you cast on yourself goes into the last known list as just applied, with the duration
 -- learnt out of combat (no timer if it was never seen). The next clean read replaces it.
@@ -981,9 +1016,7 @@ end
 function BW.OnBuffCast(name, sentTarget)
     local t = entryForSpell(name)
     if not t then return end
-    local me = UnitName and UnitName("player")
-    if issecret(me) then me = nil end
-    if not L.BounceIsSelf(sentTarget, me, targetIsOther()) then return end
+    if not L.BounceIsSelf(sentTarget, myNameAs(sentTarget), targetIsOther()) then return end
     local now = GetTime()
     local dur = db().durations and db().durations[name]
     local last = BW.lastAuras or {}
@@ -1005,11 +1038,13 @@ function BW.CheckBounce()
     local s = BW.sent
     local sentTarget
     if s and s.name == f.name and math.abs(s.at - f.at) <= BOUNCE_WINDOW then sentTarget = s.target end
-    local me = UnitName and UnitName("player")
-    if issecret(me) then me = nil end
-    if not L.BounceIsSelf(sentTarget, me, targetIsOther()) then return end
+    if not L.BounceIsSelf(sentTarget, myNameAs(sentTarget), targetIsOther()) then return end
     local auras = BW.ReadAuras()
-    BW.bounced[t.key] = L.NewBounce(nameSet(auras), now)
+    -- Only buffs that could be the stronger one are watched (not your own spells or short buffs),
+    -- so the cover no longer ends when a shield or a heal over time drops off.
+    local b = L.NewBounce(L.BounceRefs(nameSet(auras), ns.known, db().durations), now)
+    b.wall = time and time() or nil
+    BW.bounced[t.key] = b
     BW.dirty = true
 end
 
@@ -1024,6 +1059,9 @@ function BW.Init()
     pdb().warnSecs = L.ClampWarn(pdb().warnSecs)    -- Off or 10 to 30 s
     pdb().sound = L.ValidSound(D.alertSounds, pdb().sound)   -- test builds had an own-file option
     pdb().soundFile = nil
+    -- Bounces live in the saved variables, so a reload or relog keeps them (up to an hour old).
+    BW.bounced = L.RestoreBounces(db().bounced, time and time(), GetTime())
+    db().bounced = BW.bounced
     BW.WarnOverflow()
     BW.BuildPanel()
     -- Follow the player bar when the frames are laid out again or (un)locked.
@@ -1071,7 +1109,7 @@ function BW.Init()
         BW.bounceAt = GetTime()
         BW.CheckBounce()
     end)
-    ns.On("PLAYER_DEAD", function() BW.bounced = {} end)   -- buffs drop on death
+    ns.On("PLAYER_DEAD", function() BW.bounced = {}; db().bounced = BW.bounced end)   -- buffs drop on death
     for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST",
                          "PLAYER_REGEN_ENABLED" }) do
         ns.On(e, function() BW.Update() end)

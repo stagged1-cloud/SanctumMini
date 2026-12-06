@@ -911,6 +911,52 @@ function L.NewBounce(names, at)
     return { names = copy, at = at }
 end
 
+-- Which of the buffs on you could be the stronger one. names = set of helpful aura names on you
+-- (nil when the read was blocked: returns nil). Left out, because they cannot be what blocked
+-- the cast and they come and go all the time (a shield or a heal over time dropping used to end
+-- the cover within seconds): your own spells (known = set of spell names you know) and short
+-- buffs (durations = { [name] = full seconds }, L.BOUNCE_REF_MAX_SHORT or less). If that leaves
+-- nothing, every name is kept, as before.
+L.BOUNCE_REF_MAX_SHORT = 180
+function L.BounceRefs(names, known, durations)
+    if not names then return nil end
+    local refs, n = {}, 0
+    for name in pairs(names) do
+        local d = durations and tonumber(durations[name])
+        local short = d and d > 0 and d <= L.BOUNCE_REF_MAX_SHORT
+        if not (known and known[name]) and not short then
+            refs[name] = true
+            n = n + 1
+        end
+    end
+    if n == 0 then
+        for name in pairs(names) do refs[name] = true end
+    end
+    return refs
+end
+
+-- Bounces kept in the saved variables, so a reload or relog does not bring the alert back.
+-- saved = { [key] = { names, wall } } (wall = time() at the bounce), wallNow = time(),
+-- now = GetTime(). Returns a new table of the ones still inside L.BOUNCE_MAX_SECS, with `at`
+-- moved onto this session's clock.
+function L.RestoreBounces(saved, wallNow, now)
+    local out = {}
+    if type(saved) ~= "table" or type(wallNow) ~= "number" or type(now) ~= "number" then return out end
+    for key, b in pairs(saved) do
+        local wall = type(b) == "table" and tonumber(b.wall)
+        local age = wall and (wallNow - wall)
+        if type(key) == "string" and age and age >= 0 and age <= L.BOUNCE_MAX_SECS then
+            local names
+            if type(b.names) == "table" then
+                names = {}
+                for n in pairs(b.names) do if type(n) == "string" then names[n] = true end end
+            end
+            out[key] = { names = names, at = now - age, wall = wall }
+        end
+    end
+    return out
+end
+
 -- Does a bounce still cover its buff? current = helpful aura list from a clean read, or nil when
 -- the read was blocked (nothing to check against, so it holds). It ends when any aura that was on
 -- you at the bounce has gone (the stronger buff may be the one that fell off), or after

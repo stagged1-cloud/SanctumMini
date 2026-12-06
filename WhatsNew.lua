@@ -11,6 +11,10 @@ local L = ns.Logic
 
 -- Highlights per version (add a line here for each release; no long dashes).
 WN.NOTES = {
+    { v = "0.9.7", lines = {
+        "Buff watch: a buff covered by a stronger one (the game refuses your cast) no longer keeps alerting.",
+        "The training checklist refreshes when you open your class trainer, whatever its filters show.",
+    } },
     { v = "0.9.6", lines = {
         "This window: what is new after each update. /sanc new shows it again.",
     } },

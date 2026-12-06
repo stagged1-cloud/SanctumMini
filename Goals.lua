@@ -81,27 +81,17 @@ end
 -- rank is ready without you having to go and look.
 ---------------------------------------------------------------------------
 local scanning, filterChangedAt = false, -10
--- "used" (already trained) is not needed: anything missing from the cache is not ready.
 -- "used" too, so already-trained ranks are seen and not offered again.
 local FILTERS = { "available", "unavailable", "used" }
 
-function G.ReadTrainer()
-    if not GetNumTrainerServices or not GetTrainerServiceInfo then return nil end
-    if IsTradeskillTrainer and IsTradeskillTrainer() then return nil end
-    -- Only touch a filter the player has switched off, and put it back after.
-    local changed = {}
-    if GetTrainerServiceTypeFilter and SetTrainerServiceTypeFilter then
-        for _, t in ipairs(FILTERS) do
-            local on = GetTrainerServiceTypeFilter(t)
-            if not on or on == 0 then changed[#changed + 1] = t; SetTrainerServiceTypeFilter(t, 1) end
-        end
-    end
+-- The rows the trainer window lists right now.
+local function readRows()
     local services = {}
     for i = 1, GetNumTrainerServices() or 0 do
         local name, second, third = GetTrainerServiceInfo(i)
         if i == 1 and ns.Checks then ns.Checks.OnTrainerRow(second, third) end
         local state, rank = L.NormaliseTrainerService(second, third)
-        if name then
+        if type(name) == "string" then
             services[#services + 1] = {
                 name = name, rank = rank, state = state,
                 req = GetTrainerServiceLevelReq and GetTrainerServiceLevelReq(i) or 0,
@@ -109,8 +99,34 @@ function G.ReadTrainer()
             }
         end
     end
-    for _, t in ipairs(changed) do SetTrainerServiceTypeFilter(t, 0) end
-    if #changed > 0 then filterChangedAt = GetTime() end
+    return services
+end
+
+-- 0.9.7: opening the trainer is enough. The list is read as shown first, then again with
+-- every filter on (already-known spells are hidden by default), and the longer read wins.
+-- Filters take true/false: 0.8.0-0.9.6 passed 1/0, which this client refuses, and the
+-- refusal stopped the whole scan without a word unless "already known" was ticked.
+-- A filter the client will not switch is skipped, so the worst case is the list as shown.
+function G.ReadTrainer()
+    if not GetNumTrainerServices or not GetTrainerServiceInfo then return nil end
+    if IsTradeskillTrainer and IsTradeskillTrainer() then return nil end
+    local services = readRows()
+    -- Only touch a filter the player has switched off, and put it back after.
+    local changed = {}
+    if GetTrainerServiceTypeFilter and SetTrainerServiceTypeFilter then
+        for _, t in ipairs(FILTERS) do
+            local ok, on = pcall(GetTrainerServiceTypeFilter, t)
+            if ok and (not on or on == 0) and pcall(SetTrainerServiceTypeFilter, t, true) then
+                changed[#changed + 1] = t
+            end
+        end
+    end
+    if #changed > 0 then
+        local ok, all = pcall(readRows)
+        if ok and #all > #services then services = all end
+        for _, t in ipairs(changed) do pcall(SetTrainerServiceTypeFilter, t, false) end
+        filterChangedAt = GetTime()
+    end
     return services
 end
 
@@ -120,7 +136,13 @@ function G.ScanTrainer(event)
     scanning = true
     local ok, services = pcall(G.ReadTrainer)
     scanning = false
-    if not ok or not services then return end
+    if not ok then
+        -- Never fail quietly: say so in chat and in the self-check.
+        if ns.Checks then ns.Checks.Set("trainer", "fail", "the trainer list could not be read") end
+        ns.ReportError("trainer scan", services)
+        return
+    end
+    if not services then return end
     local cd = ns.TalentData and ns.TalentData[ns.class]
     local cache = L.TrainerCacheFrom(services, cd and cd.trainer, ns.known, D.spellRanks)
     if cache then

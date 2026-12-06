@@ -1553,7 +1553,7 @@ T("Trainer visit is cached and the goals panel lists the ready rank", function()
     local c = env.SanctumCharDB.trainer
     assert(c and c.services, "cached")
     eq(#c.services, 2, "weapon skill dropped"); eq(c.services[2].name, "Heal", "unavailable read too")
-    eq(filters.unavailable, 0, "player's filter put back")
+    eq(filters.unavailable, false, "player's filter put back (0.9.7: filters are set with true/false)")
     sns.Goals.SetShown(true)
     local snap = sns.Goals.Snapshot()
     local sec = sns.Logic.EvaluateTraining(snap, sns.Data.goals, "PRIEST")
@@ -2388,7 +2388,7 @@ T("Core: version read from mocked GetAddOnMetadata", function()
     end)
     eq(n.version, "5.5.5")
 end)
-local FALLBACK = "0.9.6"   -- single constant: must match the fallback in Core.lua
+local FALLBACK = "0.9.7"   -- single constant: must match the fallback in Core.lua
 T("Core: version falls back to " .. FALLBACK .. " (no API, error, empty, wrong type)", function()
     local _, n = freshCore()
     eq(n.version, FALLBACK, "API missing")
@@ -2976,6 +2976,90 @@ T("BuffWatch: real buff seen up drops the bounce; death clears bounces", functio
     BWm.bounced["Power Word: Fortitude"] = L.NewBounce(nil, 1000)
     fire("PLAYER_DEAD")
     eq(next(BWm.bounced), nil, "cleared on death")
+    restore()
+end)
+
+-- CB7b: only buffs that could be the stronger one are watched; bounces survive a reload
+T("BounceRefs: own spells and short buffs are left out, unknown lengths kept, nothing left keeps all", function()
+    local names = { ["First Aid Kit"] = true, ["Power Word: Shield"] = true, Renew = true, Inspiration = true,
+                    ["Arcane Intellect"] = true, ["Battle Shout"] = true }
+    local known = { ["Power Word: Shield"] = true, Renew = true }
+    local durs = { ["Power Word: Shield"] = 30, Inspiration = 15, ["Arcane Intellect"] = 3600, ["Battle Shout"] = 180 }
+    local r = L.BounceRefs(names, known, durs)
+    eq(r["First Aid Kit"], true, "no known length: kept"); eq(r["Arcane Intellect"], true, "long buff from someone else: kept")
+    eq(r["Power Word: Shield"], nil, "own spell"); eq(r.Renew, nil, "own spell")
+    eq(r.Inspiration, nil, "short"); eq(r["Battle Shout"], nil, "short (3 min)")
+    eq(L.BounceRefs(nil, known, durs), nil, "blocked read")
+    local all = L.BounceRefs({ Renew = true, Inspiration = true }, known, durs)
+    eq(all.Renew, true); eq(all.Inspiration, true, "nothing left: every name kept, as before")
+    local plain = L.BounceRefs({ Stamina = true })
+    eq(plain.Stamina, true, "no known set or lengths")
+    eq(names.Renew, true, "input not changed")
+end)
+T("RestoreBounces: recent ones come back on this session's clock, old or broken ones do not", function()
+    local saved = { A = { names = { Kit = true }, wall = 5000, at = 77 }, Old = { names = {}, wall = 5000 - L.BOUNCE_MAX_SECS - 1 },
+                    Blind = { wall = 4990 }, Future = { wall = 6000 }, Bad = "x", NoWall = { names = {} } }
+    local r = L.RestoreBounces(saved, 5100, 40)
+    eq(r.A.at, -60, "100 s old"); eq(r.A.names.Kit, true); eq(r.A.wall, 5000)
+    eq(r.Blind.names, nil, "blind bounce stays blind"); eq(r.Blind.at, -70)
+    eq(r.Old, nil); eq(r.Future, nil); eq(r.Bad, nil); eq(r.NoWall, nil)
+    eq(L.BounceHolds(r.A, { Kit = {} }, 40), true, "still covers")
+    eq(L.BounceHolds(r.A, { Kit = {} }, 40 + L.BOUNCE_MAX_SECS), false, "the hour still counts from the bounce")
+    eq(next(L.RestoreBounces(nil, 1, 1)), nil); eq(next(L.RestoreBounces(saved, nil, 1)), nil)
+end)
+T("BuffWatch: cover stays when your own shield drops, ends when the stronger buff goes", function()
+    local auras = { { name = "First Aid Kit", icon = 9, expirationTime = 0 },
+                    { name = "Power Word: Shield", icon = 2, expirationTime = 0, duration = 30 },
+                    { name = "Inspiration", icon = 4, expirationTime = 0, duration = 15 } }
+    local BWm, restore = bounceSetup(auras)
+    local oldKnown = sns.known
+    sns.known = { ["Power Word: Shield"] = true, ["Power Word: Fortitude"] = true }
+    BWm.Update()
+    fire("UNIT_SPELLCAST_SENT", "player", "", "g", 1243)
+    fire("UI_ERROR_MESSAGE", 0, "A more powerful spell is already active")
+    fire("UNIT_SPELLCAST_FAILED", "player", "g", 1243)
+    BWm.Update()
+    eq(BWm.icons[1].state.covered, true, "covered")
+    table.remove(auras, 3); table.remove(auras, 2)           -- shield and Inspiration drop off
+    BWm.Update()
+    eq(BWm.icons[1].state.covered, true, "still covered"); eq(BWm.panel:IsShown(), false, "no alert")
+    table.remove(auras, 1)                                   -- the kit buff goes
+    BWm.Update()
+    eq(BWm.icons[1].state.up, false, "missing again")
+    sns.known = oldKnown
+    restore()
+end)
+T("BuffWatch: a bounce is kept in the saved variables and comes back after a reload", function()
+    local auras = { { name = "First Aid Kit", icon = 9, expirationTime = 0 } }
+    local BWm, restore = bounceSetup(auras)
+    local cdb = env.SanctumCharDB.buffWatch
+    fire("UNIT_SPELLCAST_SENT", "player", "", "g", 1243)
+    fire("UI_ERROR_MESSAGE", 0, "A more powerful spell is already active")
+    fire("UNIT_SPELLCAST_FAILED", "player", "g", 1243)
+    local b = BWm.bounced["Power Word: Fortitude"]
+    assert(b and type(b.wall) == "number", "bounce stamped with the wall clock")
+    cdb.bounced = { ["Power Word: Fortitude"] = { names = b.names, wall = b.wall } }   -- as saved
+    BWm.bounced = L.RestoreBounces(cdb.bounced, b.wall + 120, env.GetTime())           -- as Init does
+    BWm.Update()
+    eq(BWm.icons[1].state.covered, true, "covered after the reload")
+    BWm.bounced, cdb.bounced = {}, nil
+    restore()
+end)
+
+T("BuffWatch: a SENT target in another form of your own name still counts as you", function()
+    local BWm, restore = bounceSetup({ { name = "First Aid Kit", icon = 9, expirationTime = 0 } })
+    local oldIs = env.UnitIsUnit
+    env.UnitIsUnit = function(a, b) return a == "Haruspex Mrs" and b == "player" end
+    fire("UNIT_SPELLCAST_SENT", "player", "Haruspex Mrs", "g", 1243)
+    fire("UI_ERROR_MESSAGE", 0, "A more powerful spell is already active")
+    fire("UNIT_SPELLCAST_FAILED", "player", "g", 1243)
+    assert(BWm.bounced["Power Word: Fortitude"], "full name: covered")
+    BWm.bounced = {}
+    fire("UNIT_SPELLCAST_SENT", "player", "Scouse Diablo", "g", 1243)
+    fire("UI_ERROR_MESSAGE", 0, "A more powerful spell is already active")
+    fire("UNIT_SPELLCAST_FAILED", "player", "g", 1243)
+    eq(next(BWm.bounced), nil, "someone else: not covered")
+    env.UnitIsUnit = oldIs
     restore()
 end)
 
