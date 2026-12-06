@@ -22,7 +22,11 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq lua5.1
           lua5.1 tests/run.lua
+      - name: Version without the v
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
       - uses: BigWigsMods/packager@v2
+        with:
+          args: '-n ":SanctumMini-${{ env.VERSION }}{classic}"'
         env:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           GH_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
